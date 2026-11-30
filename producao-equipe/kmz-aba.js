@@ -360,15 +360,16 @@ function editarTraco(l){
   alcas(); info();
 }
 function chave(p){ return 'k'+String(p[2]).replace(/[-.]/g,function(c){return c==='-'?'m':'p';})+'_'+String(p[3]).replace(/[-.]/g,function(c){return c==='-'?'m':'p';}); }
+function kEd(p){ return p._nk||p._k||chave(p); }
 function montarDados(carregado){
   var meta=carregado.meta, pts=[], lns=[];
   carregado.partes.sort(function(a,b){return a.id<b.id?-1:1;}).forEach(function(p){
     if(!/^[pl]\d{3}$/.test(p.id)) return; var d=JSON.parse(p.j); if(p.id.charAt(0)==='p') pts=pts.concat(d); else lns=lns.concat(d);
   });
   var ed={}; Object.keys(carregado.edits||{}).forEach(function(k){ try{ ed[k]=JSON.parse(carregado.edits[k]); }catch(e){} });
-  Object.keys(ed).forEach(function(k){ var e=ed[k]; if(e&&e.novo){ var ix=(meta.pastas||[]).indexOf(e.p); pts.push(['',e.n,e.lat,e.lng,ix>=0?ix:0,e.d||'',e.r||'',e.ic||'',e.cor||'']); } });
-  pts.forEach(function(p){ var e=ed[chave(p)]; if(e){ if(e.n) p[1]=e.n; if(e.d!=null) p[5]=e.d; if(e.r!=null) p[6]=e.r; if(e.ic!=null) p[7]=e.ic; if(e.cor!=null) p[8]=e.cor; if(e.p){ var ix=(meta.pastas||[]).indexOf(e.p); if(ix>=0) p[4]=ix; } } });
-  pts=pts.filter(function(p){ var e=ed[chave(p)]; return !(e&&e.del); });
+  Object.keys(ed).forEach(function(k){ var e=ed[k]; if(e&&e.novo){ var ix=(meta.pastas||[]).indexOf(e.p); var np=['',e.n,e.lat,e.lng,ix>=0?ix:0,e.d||'',e.r||'',e.ic||'',e.cor||'']; np._nk=k; pts.push(np); } });
+  pts.forEach(function(p){ p._k=chave(p); var e=ed[p._k]; if(e){ if(e.lat!=null&&e.lng!=null){ p[2]=e.lat; p[3]=e.lng; } if(e.n) p[1]=e.n; if(e.d!=null) p[5]=e.d; if(e.r!=null) p[6]=e.r; if(e.ic!=null) p[7]=e.ic; if(e.cor!=null) p[8]=e.cor; if(e.p){ var ix=(meta.pastas||[]).indexOf(e.p); if(ix>=0) p[4]=ix; } } });
+  pts=pts.filter(function(p){ var e=ed[p._k||chave(p)], e2=p._nk&&ed[p._nk]; return !((e&&e.del)||(e2&&e2.del)); });
   return { pastas:meta.pastas||[], pts:pts, lns:lns, meta:meta, ed:ed };
 }
 
@@ -725,7 +726,7 @@ function abrirCard(p){
   if($('kz-ft')){ $('kz-ft').onclick=function(){ $('kz-fi').value=''; $('kz-fi').click(); }; $('kz-fi').onchange=function(){ enviarFotos(this.files,p); }; }
   $('kz-dl').onclick=function(){
     if(!confirm('Excluir a caixa "'+(p[1]||p[0])+'"? Não dá para desfazer.')) return;
-    var k=chave(p), v={del:1};
+    var k=kEd(p), v={del:1};
     window._kmzApi.salvarEdit(S.prov,k,v).then(function(){
       S.dados.ed=S.dados.ed||{}; S.dados.ed[k]=v;
       S.dados.pts=S.dados.pts.filter(function(x){ return x!==p; });
@@ -735,21 +736,45 @@ function abrirCard(p){
   if($('kz-foto')) $('kz-foto').onclick=function(){ S.cfg.onFotografar(p[0]||(/\d{5,9}/.exec(p[1])||[''])[0]); };
   $('kz-fch').onclick=fecharCard;
 }
+function moverCaixa(p){
+  fecharCard(); $('kz-side').classList.remove('aberto');
+  S.map.setView([p[2],p[3]],Math.max(S.map.getZoom(),19));
+  $('kz-cross').style.display='block'; $('kz-add').style.display='none'; $('kz-pbar').style.display='flex';
+  function coord(){ var m=S.map.getCenter(); $('kz-pco').innerHTML='Mover para:<br>'+m.lat.toFixed(5)+', '+m.lng.toFixed(5); }
+  S.movAdd=coord; S.map.on('move',coord); coord(); msg('Arraste o mapa até o lugar certo e toque em OK.');
+  $('kz-pn').onclick=function(){ fimMira(); abrirCard(p); };
+  $('kz-pg').onclick=function(){
+    if(S.pos){ S.map.setView(S.pos.getLatLng(),19); return; }
+    if(!navigator.geolocation){ msg('Sem GPS neste aparelho.',true); return; }
+    navigator.geolocation.getCurrentPosition(function(g){ S.map.setView([g.coords.latitude,g.coords.longitude],19); },function(){ msg('Não consegui a localização. Ative o GPS.',true); },{enableHighAccuracy:true,timeout:15000});
+  };
+  $('kz-pok').onclick=function(){
+    var m=S.map.getCenter(); fimMira();
+    var v={ lat:+m.lat.toFixed(6), lng:+m.lng.toFixed(6) }, k=kEd(p);
+    if(p._nk) v=Object.assign({ novo:1, n:p[1], d:p[5], r:p[6], p:S.dados.pastas[p[4]], ic:p[7], cor:p[8] }, v);
+    msg('Movendo caixa…');
+    window._kmzApi.salvarEdit(S.prov,k,v).then(function(){
+      S.dados.ed=S.dados.ed||{}; S.dados.ed[k]=Object.assign(S.dados.ed[k]||{},v);
+      p[2]=v.lat; p[3]=v.lng; redesenhar(); abrirCard(p); msg('Caixa movida.');
+    }).catch(function(e){ msg('Erro ao mover: '+(e.message||e),true); abrirCard(p); });
+  };
+}
 function editarCard(p){
   var c=$('kz-card');
   c.innerHTML='<div class="kz-ef"><label>Título</label><input id="kz-et" value="'+esc(p[1])+'">'+
     '<label>Descrição</label><textarea id="kz-edsc" rows="6">'+esc(p[5]||MODELO_DESC)+'</textarea>'+
     '<label>Pasta</label><select id="kz-ep">'+S.dados.pastas.map(function(n,i){return '<option value="'+i+'"'+(i===p[4]?' selected':'')+'>'+esc(n)+'</option>';}).join('')+'</select>'+
     icoHtml('ed',p[7]||'',p[8]||'',grupoDe(p[4]))+(S.cfg.foto?'<label>Fotos (até 3) — são enviadas ao salvar</label><input type="file" id="kz-fo" accept="image/*" multiple>':'')+'<label>Referência (ponto de referência / endereço)</label><textarea id="kz-er" rows="2">'+esc(p[6]||'')+'</textarea></div>'+
-    '<div class="acoes"><button class="kz-btn pri" id="kz-sv">💾 Salvar</button><button class="kz-btn" id="kz-cn">Cancelar</button></div>';
+    '<div class="acoes"><button class="kz-btn pri" id="kz-sv">💾 Salvar</button><button class="kz-btn" id="kz-mv">📍 Mover caixa</button><button class="kz-btn" id="kz-cn">Cancelar</button></div>';
   icoLigar('ed','kz-ep');
+  $('kz-mv').onclick=function(){ moverCaixa(p); };
   $('kz-cn').onclick=function(){ abrirCard(p); };
   $('kz-sv').onclick=function(){
     var v={ n:$('kz-et').value.trim(), d:descLimpa($('kz-edsc').value), r:$('kz-er').value.trim(), p:S.dados.pastas[+$('kz-ep').value] }; var ico=icoLer('ed'); v.ic=ico.ic; v.cor=ico.cor; var fotos=$('kz-fo')?$('kz-fo').files:[];
     if(!v.n){ msg('Informe o título.',true); return; }
     $('kz-sv').disabled=true; $('kz-sv').textContent='Salvando…';
-    S.dados.ed=S.dados.ed||{}; S.dados.ed[chave(p)]=v;
-    window._kmzApi.salvarEdit(S.prov, chave(p), v).then(function(){
+    S.dados.ed=S.dados.ed||{}; var kk=kEd(p); S.dados.ed[kk]=Object.assign(S.dados.ed[kk]||{},v);
+    window._kmzApi.salvarEdit(S.prov, kk, v).then(function(){
       p[1]=v.n; p[5]=v.d; p[6]=v.r; p[7]=v.ic; p[8]=v.cor; var mudou=true; p[4]=+$('kz-ep').value;
       var m=S.marcadores.filter(function(x){return x._p===p;})[0]; if(m && m.getTooltip()){ m.unbindTooltip(); }
       if(mudou) redesenhar(); else rotular(); abrirCard(p); msg('Caixa atualizada.'); enviarFotos(fotos,p);
@@ -839,7 +864,7 @@ function formCaixa(lat,lng){
     var v={ novo:1, n:n, d:descLimpa($('kz-nd').value), r:$('kz-nr').value.trim(), p:pasta, lat:lat, lng:lng }; var ico=icoLer('nv'); v.ic=ico.ic; v.cor=ico.cor; var fotos=$('kz-nfo')?$('kz-nfo').files:[];
     var key='novo'+Date.now(); $('kz-nc').disabled=true; $('kz-nc').textContent='Salvando…';
     pre.then(function(){ return window._kmzApi.salvarEdit(S.prov,key,v); }).then(function(){
-      var pt=['',v.n,v.lat,v.lng,idx,v.d,v.r,v.ic,v.cor]; S.dados.pts.push(pt); S.dados.ed=S.dados.ed||{}; S.dados.ed[key]=v;
+      var pt=['',v.n,v.lat,v.lng,idx,v.d,v.r,v.ic,v.cor]; pt._nk=key; S.dados.pts.push(pt); S.dados.ed=S.dados.ed||{}; S.dados.ed[key]=v;
       fecharCard(); redesenhar(); abrirCard(pt); msg('Caixa adicionada.'); enviarFotos(fotos,pt);
     }).catch(function(e){ msg('Erro ao salvar: '+(e.message||e),true); $('kz-nc').disabled=false; $('kz-nc').textContent='💾 Salvar'; });
   };
