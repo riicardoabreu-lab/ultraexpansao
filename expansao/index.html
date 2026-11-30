@@ -114,7 +114,7 @@
   .brand{ display:flex; align-items:center; gap:9px; font-weight:700; font-size:14.5px; font-family:var(--disp); letter-spacing:.02em; white-space:nowrap; color:var(--text); }
   .brand-dot{ width:9px; height:9px; border-radius:50%; background:var(--accent); box-shadow:0 0 10px var(--accent); }
   .topbar-actions{ margin-left:auto; display:flex; align-items:center; gap:8px; }
-  .ghost-btn{ background:transparent; border:1px solid var(--border); color:var(--text-dim); padding:7px 13px; border-radius:7px; font-size:12px; cursor:pointer; white-space:nowrap; }
+  .ghost-btn{ background:transparent; border:1px solid var(--border); color:var(--text-dim); padding:7px 13px; border-radius:9px; font-size:12px; cursor:pointer; white-space:nowrap; }
   .ghost-btn:hover{ border-color:var(--accent); color:var(--accent); }
   .icon-btn{ padding:7px 10px; font-size:14px; line-height:1; }
   .status-pill{ display:flex; align-items:center; gap:8px; padding:6px 12px; border-radius:20px; border:1px solid var(--border); font-size:12px; white-space:nowrap; }
@@ -274,7 +274,7 @@
   tfoot .computed{ color:#241a00; }
   .rm-btn{ background:none; border:none; color:var(--bad); font-size:14px; cursor:pointer; padding:2px 6px; border-radius:4px; }
   .rm-btn:hover{ background:var(--bad-dim); }
-  .add-row{ display:block; margin-top:10px; background:linear-gradient(135deg,var(--accent),var(--accent2)); color:var(--accent-ink); border:none; padding:9px 16px; border-radius:7px; font-size:12.5px; font-weight:700; cursor:pointer; }
+  .add-row{ display:block; margin-top:10px; background:linear-gradient(135deg,var(--accent),var(--accent2)); color:var(--accent-ink); border:none; padding:9px 16px; border-radius:9px; font-size:12.5px; font-weight:700; cursor:pointer; }
   .add-row:hover{ filter:brightness(1.12); }
 
   /* ---------- tabs (Mapa da Rede / Orçamento) ---------- */
@@ -308,7 +308,7 @@
   .alerta-box strong{ display:block; margin-bottom:4px; color:#fca5a5; }
 
   .map-toolbar{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:14px; }
-  .upload-btn{ background:linear-gradient(135deg,var(--accent),var(--accent2)); color:var(--accent-ink); border:none; padding:10px 16px; border-radius:8px; font-size:12.5px; font-weight:700; cursor:pointer; }
+  .upload-btn{ background:linear-gradient(135deg,var(--accent),var(--accent2)); color:var(--accent-ink); border:none; padding:10px 16px; border-radius:9px; font-size:12.5px; font-weight:700; cursor:pointer; }
   .upload-btn:hover{ filter:brightness(1.12); }
   #map{ height:440px; border-radius:10px; border:1px solid var(--border-soft); background:var(--bg-inset); }
   .map-meta{ display:flex; gap:18px; flex-wrap:wrap; color:var(--text-dim); font-size:12px; margin-top:12px; }
@@ -591,38 +591,41 @@ function mainSkeleton(){
     </div>
 
     <div class="ctab-panel active" id="ctab-mapa">
-      <div class="bloco">
-        <div class="bloco-header">Dados da região</div>
-        <div class="bloco-body">
-          <div class="field-grid">
-            <div class="field"><label>Provedores concorrentes na região</label><input id="in-provedores" type="number" min="0" step="1"></div>
-            <div class="field"><label>Clientes a atender</label><input id="in-clientes" type="number" min="0" step="1"></div>
-            <div class="field"><label>Casas na região</label><input id="in-casas" type="number" min="0" step="1"></div>
+      <div style="display:flex; gap:16px; flex-wrap:wrap; align-items:flex-start;">
+
+        <div class="bloco" style="flex:2 1 420px; min-width:320px;">
+          <div class="bloco-header">Rede a ser expandida (KMZ)</div>
+          <div class="bloco-sub">Envie o KMZ/KML com o projeto de rede planejado para esta cidade.</div>
+          <div class="bloco-body">
+            <div class="map-toolbar">
+              <button class="upload-btn" id="kmzUploadBtn">Carregar KMZ / KML</button>
+              <input type="file" id="kmzInput" accept=".kmz,.kml">
+              <button class="ghost-btn" id="kmzDownloadBtn" style="display:none;">Baixar arquivo original</button>
+              <button class="ghost-btn" id="kmzRemoveBtn" style="display:none;">Remover rede</button>
+            </div>
+            <div id="mapHolder"></div>
+            <div class="map-meta" id="mapMeta"></div>
+            <div class="kpi-row" id="kmzStatsBlock" style="display:none;">
+              <div class="kpi"><div class="label">Caixas / CTOs</div><div class="value" id="kpi-kmz-caixas">—</div></div>
+              <div class="kpi"><div class="label">CEOs (emenda)</div><div class="value" id="kpi-kmz-ceos">—</div></div>
+              <div class="kpi"><div class="label">Segmentos de cabo</div><div class="value" id="kpi-kmz-cabos">—</div></div>
+              <div class="kpi hi"><div class="label">Metragem total</div><div class="value" id="kpi-kmz-metragem">—</div></div>
+            </div>
           </div>
         </div>
-      </div>
 
-      <div class="bloco">
-        <div class="bloco-header">Rede a ser expandida (KMZ)</div>
-        <div class="bloco-sub">Envie o KMZ/KML com o projeto de rede planejado para esta cidade.</div>
-        <div class="bloco-body">
-          <div class="map-toolbar">
-            <button class="upload-btn" id="kmzUploadBtn">Carregar KMZ / KML</button>
-            <input type="file" id="kmzInput" accept=".kmz,.kml">
-            <button class="ghost-btn" id="kmzDownloadBtn" style="display:none;">Baixar arquivo original</button>
-            <button class="ghost-btn" id="kmzRemoveBtn" style="display:none;">Remover rede</button>
-          </div>
-          <div id="mapHolder"></div>
-          <div class="map-meta" id="mapMeta"></div>
-          <div class="kpi-row" id="kmzStatsBlock" style="display:none;">
-            <div class="kpi"><div class="label">Caixas / CTOs</div><div class="value" id="kpi-kmz-caixas">—</div></div>
-            <div class="kpi"><div class="label">CEOs (emenda)</div><div class="value" id="kpi-kmz-ceos">—</div></div>
-            <div class="kpi"><div class="label">Segmentos de cabo</div><div class="value" id="kpi-kmz-cabos">—</div></div>
-            <div class="kpi hi"><div class="label">Metragem total</div><div class="value" id="kpi-kmz-metragem">—</div></div>
+        <div class="bloco" style="flex:1 1 240px; min-width:220px;">
+          <div class="bloco-header">Dados da região</div>
+          <div class="bloco-body">
+            <div class="field-grid">
+              <div class="field"><label>Provedores concorrentes na região</label><input id="in-provedores" type="number" min="0" step="1"></div>
+              <div class="field"><label>Clientes a atender</label><input id="in-clientes" type="number" min="0" step="1"></div>
+              <div class="field"><label>Casas na região</label><input id="in-casas" type="number" min="0" step="1"></div>
+            </div>
           </div>
         </div>
-      </div>
 
+      </div>
     </div>
 
     <div class="ctab-panel" id="ctab-concorrentes">
