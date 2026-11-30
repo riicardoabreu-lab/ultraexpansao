@@ -323,11 +323,11 @@ function editarLinha(l){
 }
 function editarTraco(l){
   fecharCard(); $('kz-add').style.display='none';
-  var pts=l[2].map(function(c){ return [c[0],c[1]]; }), ext=null, hs=L.layerGroup().addTo(S.map);
+  var pts=l[2].map(function(c){ return [c[0],c[1]]; }), ext=(l._novo?'fim':null), hs=L.layerGroup().addTo(S.map);
   var pl=L.polyline(pts,{color:'#ffffff',weight:4,dashArray:'7 6',interactive:false}).addTo(S.map);
   if(l._pl) l._pl.setStyle({opacity:.2});
   var bar=$('kz-ebar'); bar.style.display='flex';
-  function info(){ $('kz-elen').textContent='📏 '+fmtM(medir(pts))+' · '+pts.length+' pontos'+(ext?' · toque no mapa para estender':''); }
+  function info(){ $('kz-elen').textContent='📏 '+fmtM(medir(pts))+' · '+pts.length+' pontos'+(ext?(l._novo&&pts.length<2?' · toque no mapa para marcar o trajeto':' · toque no mapa para estender'):''); }
   function hIcon(m){ var z=m?12:24; return L.divIcon({className:'',html:'<div style="width:'+z+'px;height:'+z+'px;border-radius:50%;background:'+(m?'rgba(255,255,255,.6)':'#fff')+';border:2px solid #000;box-sizing:border-box"></div>',iconSize:[z,z],iconAnchor:[z/2,z/2]}); }
   function alcas(){
     hs.clearLayers();
@@ -349,11 +349,12 @@ function editarTraco(l){
   S.map.on('click',tocar); S.editando=fim;
   $('kz-ef').onclick=function(){ ext=(ext==='fim'?null:'fim'); info(); };
   $('kz-ei').onclick=function(){ ext=(ext==='ini'?null:'ini'); info(); };
-  $('kz-eu').onclick=function(){ if(pts.length>2){ pts.pop(); pl.setLatLngs(pts); alcas(); info(); } };
-  $('kz-ep1').onclick=function(){ if(pts.length>2){ pts.shift(); pl.setLatLngs(pts); alcas(); info(); } };
+  $('kz-eu').onclick=function(){ if(pts.length>(l._novo?0:2)){ pts.pop(); pl.setLatLngs(pts); alcas(); info(); } };
+  $('kz-ep1').onclick=function(){ if(pts.length>(l._novo?0:2)){ pts.shift(); pl.setLatLngs(pts); alcas(); info(); } };
   $('kz-ecn').onclick=function(){ fim(); };
   $('kz-esv').onclick=function(){
-    l[2]=pts.map(function(c){ return [+c[0].toFixed(6),+c[1].toFixed(6)]; }); fim(); redesenhar(); msg('Salvando cabo…');
+    if(l._novo && pts.length<2){ msg('Marque pelo menos 2 pontos no mapa.',true); return; }
+    l[2]=pts.map(function(c){ return [+c[0].toFixed(6),+c[1].toFixed(6)]; }); if(l._novo){ delete l._novo; S.dados.lns.push(l); } fim(); redesenhar(); msg('Salvando cabo…');
     gravarLinhas().then(function(){ msg('Cabo salvo: '+fmtM(medir(l[2]))); }).catch(function(e){ msg('Erro ao salvar: '+(e.message||e),true); });
   };
   alcas(); info();
@@ -389,7 +390,7 @@ function montar(){
    '<div class="kz-body"><aside class="kz-side" id="kz-side"><button class="kz-btn" id="kz-sx" style="display:none;width:100%;margin-bottom:8px">✕ Fechar menu</button><button class="kz-btn" id="kz-addp" style="width:100%;margin-bottom:8px">📁 Adicionar pasta</button><input type="search" id="kz-busca" placeholder="Buscar nº ou nome da caixa"><div id="kz-res"></div><div id="kz-pastas"></div></aside><div id="kz-bd"></div>'+
    '<div class="kz-mapwrap"><button class="kz-btn" id="kz-tog">☰ Pastas</button>'+
    '<div class="kz-bar"><button id="kz-b-menu" title="Menu">☰</button><button id="kz-b-busca" title="Buscar">🔍</button><button id="kz-b-sair" title="Voltar ao painel">⬅</button></div>'+
-   '<button id="kz-add" title="Adicionar caixa">➕📍</button><div id="kz-cross"><svg width="54" height="54" viewBox="0 0 54 54"><circle cx="27" cy="27" r="14" fill="rgba(255,255,255,.35)" stroke="#000" stroke-width="4"/><path d="M27 2v14M27 38v14M2 27h14M38 27h14" stroke="#000" stroke-width="4"/><path d="M27 2v14M27 38v14M2 27h14M38 27h14" stroke="#fff" stroke-width="1.5"/></svg></div><div id="kz-ebar"><div id="kz-elen"></div><div class="r"><button id="kz-ef">＋ Fim</button><button id="kz-ei">＋ Início</button><button id="kz-eu">⌫ Último</button><button id="kz-ep1">⌫ Primeiro</button></div><div class="r"><button id="kz-esv">💾 Salvar</button><button id="kz-ecn">Cancelar</button></div></div><div id="kz-pbar"><div style="display:flex;gap:10px"><button id="kz-pn">Cancelar</button><button id="kz-pok">OK</button><button id="kz-pg" title="Ir para minha localização">🛰️</button></div><div id="kz-pco"></div></div><div id="kz-map"></div><div id="kz-toast"></div><div id="kz-card"></div></div></div>';
+   '<button id="kz-add" title="Adicionar caixa ou cabo">➕📍</button><div id="kz-cross"><svg width="54" height="54" viewBox="0 0 54 54"><circle cx="27" cy="27" r="14" fill="rgba(255,255,255,.35)" stroke="#000" stroke-width="4"/><path d="M27 2v14M27 38v14M2 27h14M38 27h14" stroke="#000" stroke-width="4"/><path d="M27 2v14M27 38v14M2 27h14M38 27h14" stroke="#fff" stroke-width="1.5"/></svg></div><div id="kz-ebar"><div id="kz-elen"></div><div class="r"><button id="kz-ef">＋ Fim</button><button id="kz-ei">＋ Início</button><button id="kz-eu">⌫ Último</button><button id="kz-ep1">⌫ Primeiro</button></div><div class="r"><button id="kz-esv">💾 Salvar</button><button id="kz-ecn">Cancelar</button></div></div><div id="kz-pbar"><div style="display:flex;gap:10px"><button id="kz-pn">Cancelar</button><button id="kz-pok">OK</button><button id="kz-pg" title="Ir para minha localização">🛰️</button></div><div id="kz-pco"></div></div><div id="kz-map"></div><div id="kz-toast"></div><div id="kz-card"></div></div></div>';
   S.montado=true;
   S.map=L.map('kz-map',{renderer:L.canvas({tolerance:12}),zoomControl:true,rotate:true,touchRotate:true,bearing:0,rotateControl:{closeOnZeroBearing:true,visualizePitch:false}}).setView([-3.78,-38.49],12);
   var sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:20,maxNativeZoom:19,attribution:'Esri'});
@@ -418,7 +419,7 @@ function montar(){
   $('kz-b-menu').onclick=function(){ $('kz-side').classList.toggle('aberto'); };
   $('kz-b-busca').onclick=function(){ $('kz-side').classList.add('aberto'); setTimeout(function(){ $('kz-busca').focus(); },50); };
   $('kz-b-sair').onclick=sairTela;
-  $('kz-add').onclick=novaCaixa;
+  $('kz-add').onclick=menuAdd;
   $('kz-xk').onclick=function(){ exportar('kmz'); }; $('kz-xl').onclick=function(){ exportar('kml'); };
   $('kz-addp').onclick=function(){ addPasta(''); };
   $('kz-tog').onclick=function(){ $('kz-side').classList.toggle('aberto'); };
@@ -781,6 +782,30 @@ function sairTela(){
 function fimMira(){
   $('kz-cross').style.display='none'; $('kz-pbar').style.display='none'; $('kz-add').style.display='';
   if(S.movAdd){ S.map.off('move',S.movAdd); S.movAdd=null; }
+}
+function menuAdd(){
+  if(!S.prov || !S.dados){ msg('Escolha o projeto primeiro.',true); return; }
+  fecharCard(); $('kz-side').classList.remove('aberto');
+  var c=$('kz-card'); c.className=''; $('kz-add').style.display='none';
+  c.innerHTML='<h4>Adicionar</h4><div class="acoes"><button class="kz-btn pri" id="kz-m1">📍 Caixa / CEO</button><button class="kz-btn pri" id="kz-m2">〰️ Cabo (marcar o trajeto no mapa)</button><button class="kz-btn" id="kz-m3">Cancelar</button></div>';
+  c.style.display='block';
+  $('kz-m1').onclick=function(){ novaCaixa(); };
+  $('kz-m2').onclick=function(){ formCabo(); };
+  $('kz-m3').onclick=function(){ fecharCard(); };
+}
+function formCabo(){
+  var c=$('kz-card'), pastas=S.dados.pastas.length?S.dados.pastas:['Pasta padrão'];
+  c.className='kz-cardfull'; $('kz-add').style.display='none';
+  c.innerHTML='<div class="kz-ef"><h4 style="margin:0 0 4px">Novo cabo</h4><label>Nome do cabo</label><input id="kz-cn" placeholder="Ex.: Cabo 12FO Rua A"><label>Pasta</label><select id="kz-cp2">'+pastas.map(function(n,i){ return '<option value="'+i+'">'+esc(n)+'</option>'; }).join('')+'</select></div>'+
+    '<div class="acoes" style="margin-top:12px"><button class="kz-btn pri" id="kz-cok">〰️ Marcar trajeto no mapa</button><button class="kz-btn" id="kz-cx">Cancelar</button></div>';
+  c.style.display='block';
+  $('kz-cx').onclick=function(){ fecharCard(); };
+  $('kz-cok').onclick=function(){
+    var pasta=pastas[+$('kz-cp2').value], pre=Promise.resolve();
+    if(!S.dados.pastas.length){ S.dados.pastas.push(pasta); pre=gravarMeta(); }
+    var l=[S.dados.pastas.indexOf(pasta), $('kz-cn').value.trim()||'Cabo', []]; l._novo=1;
+    pre.then(function(){ editarTraco(l); });
+  };
 }
 function novaCaixa(){
   if(!S.prov || !S.dados){ msg('Escolha o projeto primeiro.',true); return; }
