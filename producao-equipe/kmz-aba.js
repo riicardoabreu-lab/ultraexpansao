@@ -197,6 +197,10 @@ function mkIcon(tipo, cor){
   // ícone pequeno: área de toque de 20px (ícone centralizado) para ainda dar pra tocar
   return L.divIcon({ className:'kz-ic', html:'<div style="width:20px;height:20px;display:flex;align-items:center;justify-content:center">'+svg+'</div>', iconSize:[20,20], iconAnchor:[10,10] });
 }
+function lnsAtras(){ // cabos por baixo dos pontos: no canvas quem foi desenhado por último pega o toque, e o cabo (tolerância de 12px) engolia o toque na CEO/caixa em cima dele
+  if(!S.map||!S.grupos) return;
+  S.grupos.forEach(function(g){ (g.linhas||[]).forEach(function(pl){ if(S.map.hasLayer(pl)) pl.bringToBack(); }); });
+}
 function escalarIcones(){ // só refaz os ícones se a faixa de tamanho mudou, e só os que estão na tela (o resto, ao aparecer)
   var T=tamIc(); if(T===S.tIc) return; S.tIc=T; atualizarVisiveis();
 }
@@ -512,6 +516,7 @@ function desenhar(){
     m.addTo(g.camada); m._p=p; m._g=g; m._t=tamIc(); S.marcadores.push(m); limites.push([p[2],p[3]]);
   });
   tot.forEach(function(g){ if(g.on) g.camada.addTo(S.map); });
+  lnsAtras();
   if(!S.semZoom){ if(limites.length) S.map.fitBounds(limites,{padding:[30,30],maxZoom:17}); else if(d.lns.length) S.map.fitBounds(d.lns[0][2]); }
   montarArvore();
   var dt=d.meta&&d.meta.atualizado ? new Date(d.meta.atualizado).toLocaleDateString('pt-BR') : '';
@@ -559,7 +564,7 @@ function montarArvore(){
   $('kz-pastas').onchange=function(e){
     if(e.target.dataset.k!=null){ corPasta(gs(lista[+e.target.dataset.k]), e.target.value); pintar(); return; }
     var id=e.target.dataset.c; if(id==null) return; var on=e.target.checked;
-    gs(lista[+id]).forEach(function(g){ g.on=on; if(on){ delete S.off[g.nome]; g.camada.addTo(S.map); } else { S.off[g.nome]=1; S.map.removeLayer(g.camada); } });
+    gs(lista[+id]).forEach(function(g){ g.on=on; if(on){ delete S.off[g.nome]; g.camada.addTo(S.map); } else { S.off[g.nome]=1; S.map.removeLayer(g.camada); } }); lnsAtras();
     pintar(); rotular();
   };
   pintar();
