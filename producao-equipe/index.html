@@ -12,7 +12,7 @@
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
   import { getAuth, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-  import { getFirestore, collection, doc, setDoc, getDoc, getDocs, deleteDoc, deleteField, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+  import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, waitForPendingWrites, getDocFromCache, getDocsFromCache, collection, doc, setDoc, getDoc, getDocs, deleteDoc, deleteField, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
   const fb = initializeApp({
     apiKey: "AIzaSyCryi9kBLRbe1Vc8nqwYa886Pc9GxaXWwU",
     authDomain: "isp-manager-ce.firebaseapp.com",
@@ -23,7 +23,22 @@
   });
   const auth = getAuth(fb);
   window._emailLogado = () => (auth.currentUser && auth.currentUser.email) || '';
-  const fsDb = getFirestore(fb);
+  // Cache persistente (IndexedDB): o que for gravado sem internet fica na fila do aparelho e sobe sozinho quando o sinal volta.
+  let fsDb;
+  try { fsDb = initializeFirestore(fb, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager(), cacheSizeBytes: 500 * 1024 * 1024 }) }); }
+  catch(e) { console.warn('cache offline indisponível:', e); fsDb = getFirestore(fb); }
+  // Sem internet o setDoc só "resolve" quando o servidor confirma. Esperamos no máximo 6s: passou disso, a gravação
+  // já está na fila do aparelho — avisamos com a faixa "sem internet" e seguimos.
+  const _ack = (p) => new Promise((res, rej) => {
+    let fim = false;
+    const t = setTimeout(() => {
+      if(fim) return; fim = true;
+      if(window._kmzPendente) window._kmzPendente(true);
+      waitForPendingWrites(fsDb).then(() => { if(window._kmzPendente) window._kmzPendente(false); });
+      res();
+    }, 6000);
+    p.then(() => { if(fim) return; fim = true; clearTimeout(t); res(); }, (e) => { if(fim) return; fim = true; clearTimeout(t); rej(e); });
+  });
   window._doLogout = function(){
     signOut(auth).finally(()=>{
       sessionStorage.clear();
@@ -93,14 +108,15 @@
   const _kmzCol = (prov) => collection(fsDb, 'producao_equipe_provedores', prov, 'kmz');
   window._kmzApi = {
     carregar: async (prov) => {
-      const m = await getDoc(doc(_kmzCol(prov), 'meta'));
+      const off = !navigator.onLine;
+      const m = off ? await getDocFromCache(doc(_kmzCol(prov), 'meta')) : await getDoc(doc(_kmzCol(prov), 'meta'));
       if(!m.exists()) return null;
-      const snap = await getDocs(_kmzCol(prov));
+      const snap = off ? await getDocsFromCache(_kmzCol(prov)) : await getDocs(_kmzCol(prov));
       const partes = []; let edits = {};
       snap.forEach(d => { if(d.id === 'edits') edits = d.data(); else if(d.id !== 'meta') partes.push({ id: d.id, j: d.data().j }); });
       return { meta: m.data(), partes, edits };
     },
-    salvarMeta: (prov, meta) => setDoc(doc(_kmzCol(prov), 'meta'), meta),
+    salvarMeta: (prov, meta) => _ack(setDoc(doc(_kmzCol(prov), 'meta'), meta)),
     criarProjeto: (nome) => setDoc(doc(fsDb, 'producao_equipe_provedores', nome), { nome, totalCaixas: 0 }, { merge: true }),
     // Lixeira: antes de apagar KMZ/projeto, copia tudo pra producao_equipe_config/lixeira_*
     // (as regras já liberam essa coleção). Só apaga depois da cópia completa.
@@ -136,25 +152,23 @@
     },
     salvarPartes: async (prov, meta, partes, tipo) => {
       const col = _kmzCol(prov);
-      const antigos = await getDocs(col);
+      const antigos = navigator.onLine ? await getDocs(col) : await getDocsFromCache(col);
       const novos = new Set(partes.map(p => p.id));
-      for(const p of partes) await setDoc(doc(col, p.id), { j: JSON.stringify(p.d) });
-      await setDoc(doc(col, 'meta'), meta);
-      const t = [];
-      antigos.forEach(d => { if(d.id !== 'meta' && d.id !== 'edits' && d.id.charAt(0) === tipo && !novos.has(d.id)) t.push(deleteDoc(d.ref)); });
-      await Promise.all(t);
+      const w = partes.map(p => setDoc(doc(col, p.id), { j: JSON.stringify(p.d) }));
+      w.push(setDoc(doc(col, 'meta'), meta));
+      antigos.forEach(d => { if(d.id !== 'meta' && d.id !== 'edits' && d.id.charAt(0) === tipo && !novos.has(d.id)) w.push(deleteDoc(d.ref)); });
+      await _ack(Promise.all(w));
     },
-    salvarEdits: (prov, obj) => setDoc(doc(_kmzCol(prov), 'edits'), obj),
-    salvarEdit: (prov, chave, valor) => setDoc(doc(_kmzCol(prov), 'edits'), { [chave]: JSON.stringify(valor) }, { merge: true }),
+    salvarEdits: (prov, obj) => _ack(setDoc(doc(_kmzCol(prov), 'edits'), obj)),
+    salvarEdit: (prov, chave, valor) => _ack(setDoc(doc(_kmzCol(prov), 'edits'), { [chave]: JSON.stringify(valor) }, { merge: true })),
     salvar: async (prov, meta, partes) => {
       const col = _kmzCol(prov);
-      const antigos = await getDocs(col);
+      const antigos = navigator.onLine ? await getDocs(col) : await getDocsFromCache(col);
       const novos = new Set(partes.map(p => p.id));
-      for(const p of partes) await setDoc(doc(col, p.id), { j: JSON.stringify(p.d) });
-      await setDoc(doc(col, 'meta'), meta);
-      const apagar = [];
-      antigos.forEach(d => { if(d.id !== 'meta' && d.id !== 'edits' && !novos.has(d.id)) apagar.push(deleteDoc(d.ref)); });
-      await Promise.all(apagar);
+      const w = partes.map(p => setDoc(doc(col, p.id), { j: JSON.stringify(p.d) }));
+      w.push(setDoc(doc(col, 'meta'), meta));
+      antigos.forEach(d => { if(d.id !== 'meta' && d.id !== 'edits' && !novos.has(d.id)) w.push(deleteDoc(d.ref)); });
+      await _ack(Promise.all(w));
     },
     apagar: async (prov) => {
       await window._kmzApi._lixSalvar(prov, 'kmz');
@@ -176,6 +190,7 @@
 <script src="leaflet-rotate.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="kmz-aba.js"></script>
+<script>if('serviceWorker' in navigator) window.addEventListener('load',function(){ navigator.serviceWorker.register('sw.js').catch(function(){}); });</script>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
   <style>body:has(#panel-kmz.on) .main{max-width:none;padding:.6rem .6rem .4rem}body:has(#panel-kmz.on) #panel-kmz>.ph{display:none}@media(min-width:761px){body:has(#panel-kmz.on) #kz-map{height:calc(100vh - 78px);min-height:360px}body:has(#panel-kmz.on) .kz-side{max-height:calc(100vh - 78px)}}</style>
