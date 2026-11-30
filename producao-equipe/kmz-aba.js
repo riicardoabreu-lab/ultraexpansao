@@ -239,6 +239,16 @@ function fotoDb(cb){
   try{ var rq=indexedDB.open('kmzfotos-v1',1); rq.onupgradeneeded=function(){ rq.result.createObjectStore('f',{keyPath:'id'}); };
     rq.onsuccess=function(){ FQ.db=rq.result; cb(FQ.db); }; rq.onerror=function(){ cb(null); }; }catch(e){ cb(null); }
 }
+var PEND={dados:false,fotos:0};
+function faixa(){
+  var b=$('kz-pend');
+  if(!b){ b=document.createElement('div'); b.id='kz-pend'; b.style.cssText='position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:99999;background:#b45309;color:#fff;padding:8px 14px;border-radius:20px;font:600 13px system-ui,sans-serif;box-shadow:0 2px 8px #0006;display:none;max-width:92vw;text-align:center'; document.body.appendChild(b); }
+  var t=[]; if(PEND.dados) t.push('alterações'); if(PEND.fotos) t.push(PEND.fotos+' foto(s)');
+  b.textContent='📴 '+t.join(' e ')+' guardadas no aparelho — enviam sozinhas quando a internet voltar';
+  b.style.display=t.length?'block':'none';
+}
+window._kmzPendente=function(on){ var tinha=PEND.dados; PEND.dados=!!on; faixa(); if(tinha && !on) msg('Alterações enviadas ✓'); };
+function contarFotos(){ fotoDb(function(db){ if(!db) return; var rq=db.transaction('f').objectStore('f').count(); rq.onsuccess=function(){ PEND.fotos=rq.result; faixa(); }; }); }
 function fotoReduzir(file){
   return new Promise(function(ok,err){
     var im=new Image(), u=URL.createObjectURL(file);
@@ -257,13 +267,13 @@ function fotoEnviar(){
       fetch(S.cfg.foto.api,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(Object.assign({},p,{chave:S.cfg.foto.chave}))})
         .then(function(r){ return r.json(); }).then(function(j){
           FQ.busy=false;
-          if(j.ok){ db.transaction('f','readwrite').objectStore('f').delete(p.id); msg('Fotos de "'+p.obs+'" enviadas ✓'); fotoEnviar(); }
+          if(j.ok){ db.transaction('f','readwrite').objectStore('f').delete(p.id); msg('Fotos de "'+p.obs+'" enviadas ✓'); contarFotos(); fotoEnviar(); }
           else msg('Erro ao enviar fotos: '+(j.erro||'?'),true);
-        }).catch(function(e){ FQ.busy=false; msg('Sem conexão — as fotos ficam no aparelho e são enviadas depois.',true); });
+        }).catch(function(e){ FQ.busy=false; contarFotos(); msg('Sem conexão — as fotos ficam no aparelho e são enviadas depois.',true); });
     };
   });
 }
-setInterval(fotoEnviar,30000); window.addEventListener('online',fotoEnviar);
+setInterval(fotoEnviar,30000); window.addEventListener('online',fotoEnviar); window.addEventListener('load',function(){ setTimeout(contarFotos,1500); });
 function enviarFotos(files, p){
   files=Array.prototype.slice.call(files||[],0,3); if(!files.length || !S.cfg.foto) return;
   msg('Preparando '+files.length+' foto(s)…');
@@ -273,7 +283,7 @@ function enviarFotos(files, p){
     fotoDb(function(db){
       if(!db){ msg('Não foi possível guardar as fotos neste aparelho.',true); return; }
       var tx=db.transaction('f','readwrite'); tx.objectStore('f').put(pl);
-      tx.oncomplete=function(){ msg('Enviando fotos…'); fotoEnviar(); };
+      tx.oncomplete=function(){ contarFotos(); msg(navigator.onLine?'Enviando fotos…':'Sem internet — fotos guardadas no aparelho.'); fotoEnviar(); };
     });
   }).catch(function(e){ msg('Erro nas fotos: '+(e.message||e),true); });
 }
