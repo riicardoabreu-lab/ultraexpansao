@@ -384,7 +384,7 @@ function montar(){
    '<input type="file" id="kz-file" accept=".kmz,.kml,application/vnd.google-earth.kmz,application/vnd.google-earth.kml+xml,application/zip" hidden>'+
    '<div class="kz-gear"><button class="kz-btn" id="kz-gear" title="Mais opções">⚙️</button>'+
    '<div class="kz-gmenu" id="kz-gmenu" style="display:none">'+
-   '<button id="kz-xk">⬇️ Exportar KMZ</button><button id="kz-xl">⬇️ Exportar KML</button>'+
+   '<button id="kz-xm">⬇️ KMZ para Map Marker</button><button id="kz-xk">⬇️ KMZ (pastas aninhadas)</button><button id="kz-xl">⬇️ KML (pastas aninhadas)</button>'+
    '<button id="kz-del">🗑️ Apagar KMZ do projeto</button><button id="kz-delp">🗑️ Apagar projeto</button>'+
    '<button id="kz-lix">♻️ Lixeira (recuperar)</button></div></div>'+
    '<div id="kz-status"></div></div>'+
@@ -437,7 +437,7 @@ function montar(){
   $('kz-b-busca').onclick=function(){ $('kz-side').classList.add('aberto'); setTimeout(function(){ $('kz-busca').focus(); },50); };
   $('kz-b-sair').onclick=sairTela;
   $('kz-add').onclick=menuAdd;
-  $('kz-xk').onclick=function(){ exportar('kmz'); }; $('kz-xl').onclick=function(){ exportar('kml'); };
+  $('kz-xm').onclick=function(){ exportar('mm'); }; $('kz-xk').onclick=function(){ exportar('kmz'); }; $('kz-xl').onclick=function(){ exportar('kml'); };
   $('kz-addp').onclick=function(){ addPasta(''); };
   $('kz-tog').onclick=function(){ $('kz-side').classList.toggle('aberto'); };
   $('kz-proj').onchange=function(){ selecionar(this.value); };
@@ -690,7 +690,7 @@ function novoProjeto(){
 }
 function xml(t){ return String(t==null?'':t).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
 function kmlCor(h){ h=(h||'#888888').replace('#',''); return 'ff'+h.slice(4,6)+h.slice(2,4)+h.slice(0,2); }
-function gerarKml(){
+function gerarKml(plano){
   var d=S.dados, raiz={f:{},g:[]};
   S.grupos.forEach(function(g){ var no=raiz; g.nome.split('/').forEach(function(nm){ no.f[nm]=no.f[nm]||{f:{},g:[]}; no=no.f[nm]; }); no.g.push(g); });
   var sty='';
@@ -704,6 +704,16 @@ function gerarKml(){
     Object.keys(no.f).forEach(function(k){ o+='<Folder><name>'+xml(k)+'</name>'+conteudo(no.f[k])+'</Folder>'; });
     return o;
   }
+  if(plano){
+    // Formato do Map Marker: pastas SEM aninhamento; o caminho inteiro vai no nome ("CIDADE/bairro/CAIXAS").
+    // O Map Marker monta a árvore de listas a partir das barras do nome (ele próprio exporta assim).
+    var caminhos={}; S.grupos.forEach(function(g){ var partes=g.nome.split('/'); for(var k=1;k<=partes.length;k++) caminhos[partes.slice(0,k).join('/')]=caminhos[partes.slice(0,k).join('/')]||[]; caminhos[g.nome].push(g); });
+    var o2='';
+    Object.keys(caminhos).sort().forEach(function(c){
+      o2+='<Folder><name>'+xml(c)+'</name>'+conteudo({f:{},g:caminhos[c]})+'</Folder>';
+    });
+    return '<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>'+xml(S.prov)+'</name>'+sty+o2+'</Document></kml>';
+  }
   return '<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>'+xml(S.prov)+'</name>'+sty+conteudo(raiz)+'</Document></kml>';
 }
 function baixar(blob, nome){
@@ -712,10 +722,10 @@ function baixar(blob, nome){
 }
 function exportar(fmt){
   if(!S.prov || !S.dados || !(S.dados.pts.length||S.dados.lns.length||S.dados.pastas.length)){ msg('Nada para exportar neste projeto.',true); return; }
-  var nome=S.prov.replace(/[\\\/:*?"<>|]+/g,' ').trim()||'projeto', kml=gerarKml();
+  var nome=S.prov.replace(/[\\\/:*?"<>|]+/g,' ').trim()||'projeto', kml=gerarKml(fmt==='mm');
   if(fmt==='kml'){ baixar(new Blob([kml],{type:'application/vnd.google-earth.kml+xml'}), nome+'.kml'); msg('KML exportado.'); return; }
   var z=new JSZip(); z.file('doc.kml',kml);
-  z.generateAsync({type:'blob',compression:'DEFLATE'}).then(function(b){ baixar(b, nome+'.kmz'); msg('KMZ exportado.'); });
+  z.generateAsync({type:'blob',compression:'DEFLATE'}).then(function(b){ baixar(b, nome+(fmt==='mm'?' (Map Marker)':'')+'.kmz'); msg('KMZ exportado.'); });
 }
 function rotular(){
   S.rotulados.forEach(function(m){ m.unbindTooltip(); }); S.rotulados=[];
