@@ -397,9 +397,23 @@ function montar(){
   var rua=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:20,maxNativeZoom:19,attribution:'© OpenStreetMap'});
   sat.addTo(S.map);
   L.control.layers({'Satélite':sat,'Ruas':rua},null,{position:'topright'}).addTo(S.map);
-  var Loc=L.Control.extend({ onAdd:function(){ var b=L.DomUtil.create('button','kz-btn'); b.textContent='📍'; b.title='Minha localização'; b.style.cssText='width:38px;height:38px;font-size:18px;padding:0'; L.DomEvent.on(b,'click',function(e){ L.DomEvent.stop(e); S.map.locate({setView:true,maxZoom:18,enableHighAccuracy:true}); }); return b; } });
+  // GPS ao vivo (como o Map Marker): o ponto azul acompanha o técnico, com círculo de precisão. Toque de novo no 📍 para parar.
+  var locBtn=null;
+  function gpsLigar(){ S.gps=true; S.seguir=true; if(locBtn){ locBtn.style.background='#2563eb'; locBtn.style.color='#fff'; } msg('Buscando GPS…'); S.map.locate({watch:true,setView:false,enableHighAccuracy:true,maximumAge:0,timeout:30000}); }
+  function gpsParar(){ S.gps=false; S.seguir=false; S.map.stopLocate(); if(S.pos){ S.map.removeLayer(S.pos); S.pos=null; } if(S.posC){ S.map.removeLayer(S.posC); S.posC=null; } if(locBtn){ locBtn.style.background=''; locBtn.style.color=''; } msg('GPS desligado.'); }
+  var Loc=L.Control.extend({ onAdd:function(){ var b=locBtn=L.DomUtil.create('button','kz-btn'); b.textContent='📍'; b.title='Minha localização (ao vivo)'; b.style.cssText='width:38px;height:38px;font-size:18px;padding:0'; L.DomEvent.on(b,'click',function(e){ L.DomEvent.stop(e);
+      if(S.gps && !S.seguir && S.pos){ S.seguir=true; S.map.setView(S.pos.getLatLng(),Math.max(S.map.getZoom(),19)); msg('Seguindo sua posição.'); }
+      else if(S.gps){ gpsParar(); } else gpsLigar(); }); return b; } });
   new Loc({position:'topleft'}).addTo(S.map);
-  S.map.on('locationfound',function(e){ if(S.pos) S.map.removeLayer(S.pos); S.pos=L.circleMarker(e.latlng,{radius:8,color:'#fff',weight:2,fillColor:'#2563eb',fillOpacity:1}).addTo(S.map); });
+  S.map.on('locationfound',function(e){
+    var prim=!S.pos;
+    if(S.pos){ S.pos.setLatLng(e.latlng); S.posC.setLatLng(e.latlng).setRadius(e.accuracy); }
+    else { S.posC=L.circle(e.latlng,{radius:e.accuracy,color:'#2563eb',weight:1,fillColor:'#2563eb',fillOpacity:.12,interactive:false}).addTo(S.map);
+           S.pos=L.circleMarker(e.latlng,{radius:8,color:'#fff',weight:2,fillColor:'#2563eb',fillOpacity:1,interactive:false}).addTo(S.map); }
+    if(prim||S.seguir){ S.map.setView(e.latlng, prim?Math.max(S.map.getZoom(),19):S.map.getZoom(), {animate:true}); }
+    msg('GPS ±'+Math.round(e.accuracy)+' m'+(e.accuracy>30?' (fraco — vá para céu aberto)':''), e.accuracy>30);
+  });
+  S.map.on('dragstart',function(){ if(S.gps && S.seguir){ S.seguir=false; msg('Toque no 📍 para voltar a seguir.'); } });
   S.map.on('locationerror',function(){ msg('Não consegui a localização. Ative o GPS.',true); });
   S.map.on('moveend zoomend', function(){ clearTimeout(S.tRot); S.tRot=setTimeout(rotular,200); });
   S.map.on('zoomend', escalarIcones);
