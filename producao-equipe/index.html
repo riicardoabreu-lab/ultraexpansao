@@ -403,6 +403,19 @@ tr:hover td{background:rgba(255,255,255,.018)}
         </div>
       </div>
       <div class="card">
+        <div class="ct">Produção do mês por pessoa <span style="display:flex;gap:8px;align-items:center;text-transform:none;letter-spacing:0"><input type="month" id="pm-mes" style="max-width:170px"><button class="btn sm" id="pm-csv">⬇️ Baixar CSV</button></span></div>
+        <div class="tw"><table id="tabela-mes">
+          <thead><tr><th>Pessoa</th><th>Dias com produção</th><th>Produção total</th><th>Média/dia</th><th>Folga</th><th>Atestado</th><th>Feriado</th><th>Outros</th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+        <div class="empty" id="mes-vazio" style="display:none">Nenhum lançamento nesse mês.</div>
+        <div class="ct" style="margin-top:1.4rem">Por atividade / bairro no mês</div>
+        <div class="tw"><table id="tabela-mes-atv">
+          <thead><tr><th>Pessoa</th><th>Atividade / bairro</th><th>Dias</th><th>Produção</th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+      </div>
+      <div class="card">
         <div class="ct">Resultados <span id="pq-contagem" style="color:var(--hi);font-weight:400;text-transform:none;letter-spacing:0"></span></div>
         <div class="tw"><table id="tabela-pesquisa">
           <thead><tr><th>Data</th><th>Dia</th><th id="th-equipes-pq"></th><th>Ações</th></tr></thead>
@@ -808,6 +821,57 @@ function renderHistorico(){
   ligarAcoesLinha(tbody);
 }
 
+// ---------- produção do mês por pessoa (base do pagamento de produção) ----------
+let _mesCalc = null;
+function escH(t){ return String(t==null?'':t).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function renderMes(){
+  const inp = document.getElementById('pm-mes');
+  if(!inp.value){ const h = new Date(); inp.value = h.getFullYear()+'-'+String(h.getMonth()+1).padStart(2,'0'); }
+  const mes = inp.value;
+  const pessoas = TIMES.map(t=>({ nome:t, dias:0, total:0, folga:0, atestado:0, feriado:0, outros:0, atv:{} }));
+  let algum = false;
+  Object.keys(DIAS).filter(k=>k.slice(0,7)===mes).sort().forEach(k=>{
+    const dia = DIAS[k];
+    pessoas.forEach(pe=>{
+      const e = dia.equipes && dia.equipes[pe.nome]; if(!e) return;
+      algum = true;
+      if(e.tipo==='numero'){
+        const v = Number(e.valor)||0;
+        if(v>0) pe.dias++;
+        pe.total += v;
+        const a = ((e.bairro||'').trim() || '(sem atividade informada)').toUpperCase(); // agrupa ignorando maiúscula/minúscula
+        const o = pe.atv[a] || (pe.atv[a] = { dias:0, total:0 });
+        if(v>0) o.dias++; o.total += v;
+      } else if(e.tipo==='folga') pe.folga++;
+      else if(e.tipo==='atestado') pe.atestado++;
+      else if(e.tipo==='feriado') pe.feriado++;
+      else pe.outros++;
+    });
+  });
+  _mesCalc = { mes, pessoas };
+  document.getElementById('mes-vazio').style.display = algum ? 'none' : 'block';
+  const med = pe=> pe.dias ? (pe.total/pe.dias).toFixed(1).replace('.',',') : '—';
+  let tot = { dias:0, total:0 };
+  document.querySelector('#tabela-mes tbody').innerHTML = pessoas.map(pe=>{ tot.dias+=pe.dias; tot.total+=pe.total;
+    return `<tr><td><b>${escH(pe.nome)}</b></td><td class="mono">${pe.dias}</td><td class="mono"><b>${pe.total}</b></td><td class="mono">${med(pe)}</td><td class="mono">${pe.folga}</td><td class="mono">${pe.atestado}</td><td class="mono">${pe.feriado}</td><td class="mono">${pe.outros}</td></tr>`; }).join('')
+    + `<tr><td><b>Total</b></td><td class="mono">${tot.dias}</td><td class="mono"><b>${tot.total}</b></td><td></td><td></td><td></td><td></td><td></td></tr>`;
+  const linhas = [];
+  pessoas.forEach(pe=>Object.keys(pe.atv).sort().forEach(a=>linhas.push(`<tr><td>${escH(pe.nome)}</td><td>${escH(a)}</td><td class="mono">${pe.atv[a].dias}</td><td class="mono"><b>${pe.atv[a].total}</b></td></tr>`)));
+  document.querySelector('#tabela-mes-atv tbody').innerHTML = linhas.join('') || '<tr><td colspan="4" style="color:var(--mu)">—</td></tr>';
+}
+document.getElementById('pm-mes').addEventListener('input', renderMes);
+document.getElementById('pm-csv').addEventListener('click', ()=>{
+  if(!_mesCalc) return;
+  const q = v=>'"'+String(v).replace(/"/g,'""')+'"';
+  const L = [['Mês',_mesCalc.mes].map(q).join(';'), '', ['Pessoa','Dias com produção','Produção total','Média/dia','Folga','Atestado','Feriado','Outros'].map(q).join(';')];
+  _mesCalc.pessoas.forEach(pe=>L.push([pe.nome,pe.dias,pe.total,pe.dias?(pe.total/pe.dias).toFixed(1).replace('.',','):'',pe.folga,pe.atestado,pe.feriado,pe.outros].map(q).join(';')));
+  L.push('', ['Pessoa','Atividade / bairro','Dias','Produção'].map(q).join(';'));
+  _mesCalc.pessoas.forEach(pe=>Object.keys(pe.atv).sort().forEach(a=>L.push([pe.nome,a,pe.atv[a].dias,pe.atv[a].total].map(q).join(';'))));
+  const blob = new Blob(['\ufeff'+L.join('\r\n')], {type:'text/csv;charset=utf-8'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'producao-'+_mesCalc.mes+'.csv';
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+});
+
 // ---------- pesquisa ----------
 function dentroDoIntervalo(k, de, ate){
   if(de && k < de) return false;
@@ -815,6 +879,7 @@ function dentroDoIntervalo(k, de, ate){
   return true;
 }
 function renderPesquisa(){
+  renderMes();
   const selEquipe = document.getElementById('pq-equipe');
   const opcoesAtuais = [...selEquipe.options].slice(1).map(o=>o.value).join('|');
   if(opcoesAtuais !== TIMES.join('|')){
