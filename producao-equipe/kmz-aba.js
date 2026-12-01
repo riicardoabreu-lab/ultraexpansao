@@ -25,6 +25,7 @@ function css(){
   st.textContent =
   '.kz-top{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}'+
   '.kz-top select{background:var(--bg,#0f0f11);border:1px solid var(--b2,rgba(255,255,255,.13));border-radius:10px;padding:10px 12px;color:var(--tx,#f0f0f2);font:inherit;min-width:180px}'+
+  '.kz-lbl{position:relative;overflow:hidden;display:inline-block}.kz-lbl input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:0}'+
   '.kz-btn{padding:9px 14px;border-radius:10px;border:1px solid var(--b2,rgba(255,255,255,.13));background:var(--s2,#222228);color:var(--tx,#f0f0f2);font:600 13px inherit;cursor:pointer}'+
   '.kz-gear{position:relative}.kz-gmenu{position:absolute;right:0;top:calc(100% + 4px);z-index:2000;background:#fff;color:#222;border:1px solid #d4c6e0;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.35);min-width:230px;overflow:hidden}'+
   '.kz-gmenu button{display:block;width:100%;text-align:left;padding:11px 14px;border:none;background:none;color:#222;font:600 13px inherit;cursor:pointer;border-bottom:1px solid #eee}.kz-gmenu button:hover{background:#f1e9f8}.kz-gmenu button:last-child{border-bottom:none}'+
@@ -742,14 +743,15 @@ function abrirCard(p){
     (p[5]?'<pre>'+esc(p[5])+'</pre>':'')+
     (p[6]?'<pre><b>Referência:</b> '+esc(p[6])+'</pre>':'')+
     '<div class="acoes"><button class="kz-btn pri" id="kz-nav">🧭 Navegar</button><button class="kz-btn" id="kz-ed">✏️ Editar</button><button class="kz-btn" id="kz-cp">📋 Copiar coord.</button><button class="kz-btn" id="kz-dl">🗑️ Excluir</button>'+
-    (S.cfg.foto ? '<button class="kz-btn" id="kz-ft">📷 Adicionar fotos</button><input type="file" id="kz-fi" accept="image/*" multiple hidden>' : '')+
+    (S.cfg.foto ? '<label class="kz-btn kz-lbl">📷 Tirar foto<input type="file" id="kz-fic" accept="image/*" capture="environment"></label><label class="kz-btn kz-lbl">🖼️ Escolher da galeria<input type="file" id="kz-fi" accept="image/*" multiple></label>' : '')+
     (!S.cfg.foto && S.cfg.onFotografar && (p[0]||/\d{5}/.test(p[1])) ? '<button class="kz-btn" id="kz-foto">📷 Fotografar esta caixa</button>':'')+
     '<button class="kz-btn" id="kz-fch">Fechar</button></div>';
   c.style.display='block'; $('kz-add').style.display='none';
   $('kz-nav').onclick=function(){ window.open('https://www.google.com/maps/dir/?api=1&destination='+p[2]+','+p[3],'_blank'); };
   $('kz-cp').onclick=function(){ var t=p[2]+', '+p[3]; if(navigator.clipboard) navigator.clipboard.writeText(t); msg('Coordenadas copiadas: '+t); };
   $('kz-ed').onclick=function(){ editarCard(p); };
-  if($('kz-ft')){ $('kz-ft').onclick=function(){ $('kz-fi').value=''; $('kz-fi').click(); }; $('kz-fi').onchange=function(){ enviarFotos(this.files,p); }; }
+  // dois botões (câmera / galeria): o toque cai direto no input (sem .click() por código), que é o que o Android exige
+  ['kz-fic','kz-fi'].forEach(function(id){ var el=$(id); if(el) el.onchange=function(){ if(this.files&&this.files.length) enviarFotos(this.files,p); }; });
   $('kz-dl').onclick=function(){
     if(!confirm('Excluir a caixa "'+(p[1]||p[0])+'"? Não dá para desfazer.')) return;
     var k=kEd(p), v={del:1};
