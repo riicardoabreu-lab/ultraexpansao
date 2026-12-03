@@ -51,11 +51,10 @@ module.exports = async (req, res) => {
     }
 
     const docRef = db.collection('aquisicoes_backups').doc('equipe');
-    const snap = await docRef.get();
-    const data = snap.data();
-    const empresas = data.empresas || [];
-    const idx = empresas.findIndex(e => e.id === empresaId);
-    if (idx === -1) return res.status(404).json({ erro: 'empresa não encontrada: ' + empresaId });
+    const snapCheck = await docRef.get();
+    const empresasCheck = (snapCheck.data() || {}).empresas || [];
+    const idxCheck = empresasCheck.findIndex(e => e.id === empresaId);
+    if (idxCheck === -1) return res.status(404).json({ erro: 'empresa não encontrada: ' + empresaId });
 
     // limpa pedaços antigos (se houver)
     const manifestoAntigo = await db.collection('aquisicoes_kmz').doc(empresaId).get();
@@ -78,10 +77,21 @@ module.exports = async (req, res) => {
       name: kmzName, totalPartes: total, uid: 'admin-script', atualizado_em: Date.now(),
     });
 
-    empresas[idx] = { ...empresas[idx], kmz: { name: kmzName } };
-    await docRef.set({ ...data, empresas, updated: Date.now() });
+    // Transação: lê e grava o doc compartilhado atomicamente, pra não pisar
+    // numa edição concorrente de outra pessoa mexendo no app ao mesmo tempo.
+    let nomeEmpresa = '';
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(docRef);
+      const data = snap.data();
+      const empresas = data.empresas || [];
+      const idx = empresas.findIndex(e => e.id === empresaId);
+      if (idx === -1) throw new Error('empresa sumiu durante a transação: ' + empresaId);
+      empresas[idx] = { ...empresas[idx], kmz: { name: kmzName } };
+      nomeEmpresa = empresas[idx].nome;
+      tx.set(docRef, { ...data, empresas, updated: Date.now() });
+    });
 
-    return res.status(200).json({ ok: true, empresaId, nome: empresas[idx].nome, totalPartes: total, tamanho: dataUrl.length });
+    return res.status(200).json({ ok: true, empresaId, nome: nomeEmpresa, totalPartes: total, tamanho: dataUrl.length });
   }
 
   return res.status(400).json({ erro: 'action inválida' });
