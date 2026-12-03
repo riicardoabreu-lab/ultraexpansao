@@ -521,8 +521,8 @@ function blankEmpresa(nome){
     metaMargem:0, metaPayback:12, multMRR:14, multEBITDA:4,
     custosAtual:[], custosComprador:[], investimentos:[],
     propostas:[], propostaSugEntrada:50, propostaSugParcelas:12, propostaSugBancoManual:null,
-    finSelic:14.5, finTaxaCarenciaPct:4.6,
-    finCarenciaTri:3, finParcelasTri:13, finFlatPct:1.6, finIRPct:17.647,
+    finTaxaCarenciaPct:2.49, finCarenciaMeses:24, finParcelasMeses:120, finTaxaMensal:0.6743,
+    finIRPct:17.647,
     finTaxaAplicPct:14.5,
     intencaoVendaValor:0,
     crescModo:'unidades',
@@ -597,7 +597,6 @@ function demoEmpresa(){
       {nome:"Proposta 3",valor:500000,entrada:50,parcelas:12},
       {nome:"Proposta 4",valor:550000,entrada:50,parcelas:12},
     ],
-    finSelic:14.5, finTaxaCarenciaPct:4.6, finCarenciaTri:3, finParcelasTri:13, finFlatPct:1.6, finIRPct:17.647,
   });
   return e;
 }
@@ -851,52 +850,49 @@ const esc = s => (s==null?'':String(s)).replace(/"/g,'&quot;').replace(/</g,'&lt
 const novoId = prefix => prefix+'_'+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 
 /* ======================================================================
-   CÁLCULO DE EMPRÉSTIMO (memória de cálculo — carência + SAC trimestral +
-   comissão flat + IR sobre juros, igual à planilha de reestruturação)
+   CÁLCULO DE EMPRÉSTIMO (memória de cálculo — carência em meses, com juros
+   próprios ao trimestre cobrados mensalmente (1/3 do trimestre, sem
+   amortizar e sem capitalizar) + amortização SAC mensal, igual à planilha
+   BNB/FNE atual -- sem Selic, sem comissão flat, sem IR sobre os juros)
 ====================================================================== */
 function calcEmprestimo(p, investTotal){
   const valor = investTotal;
-  const carencia = Math.max(0, Math.round(p.finCarenciaTri||0));
-  const parcelasAmort = Math.max(1, Math.round(p.finParcelasTri||1));
-  const taxaTri = (p.finSelic||0)/4/100; // Selic a.a. ÷ 4 trimestres — usada na amortização (parcela > carência)
-  // taxa própria da carência (contrato/banco), independente da Selic — operações
-  // criadas antes desse campo existir não têm valor salvo; usa o padrão da
-  // planilha mestra (4,6%) em vez de tratar como 0% de juros na carência.
-  const taxaCarenciaTri = (p.finTaxaCarenciaPct ?? 4.6)/100;
-  const flatPct = (p.finFlatPct||0)/100;
-  const irPct = (p.finIRPct||0)/100;
+  const carencia = Math.max(0, Math.round(p.finCarenciaMeses ?? 24));
+  const parcelasAmort = Math.max(1, Math.round(p.finParcelasMeses ?? 120));
+  // taxa própria da carência (contrato/banco): % AO TRIMESTRE, cobrada todo
+  // mês como 1/3 do trimestre (igual à planilha: $F$.../3) -- o saldo não
+  // muda durante a carência, só os juros são desembolsados.
+  const taxaCarenciaTri = (p.finTaxaCarenciaPct ?? 2.49)/100;
+  const taxaCarenciaMes = taxaCarenciaTri/3;
+  // taxa de financiamento pós-carência: % AO MÊS, aplicada sobre o saldo
+  // devedor decrescente (SAC -- principal igual todo mês, juros caindo).
+  const taxaMes = (p.finTaxaMensal ?? 0.6743)/100;
   const principalPorParcela = valor/parcelasAmort;
 
   const linhas = [];
-  const flatValor = valor*flatPct;
-  linhas.push({ parcela:0, dia:0, saldo:valor, principal:0, juros:0, flat:flatValor,
-    semImposto: valor-flatValor, ir:0, comImposto: valor-flatValor, mensalEquiv:null });
+  linhas.push({ parcela:0, dia:0, saldo:valor, principal:0, juros:0, comImposto: valor });
 
   let saldo = valor;
   const totalPeriodos = carencia+parcelasAmort;
   for(let k=1;k<=totalPeriodos;k++){
-    const taxaPeriodo = k<=carencia ? taxaCarenciaTri : taxaTri;
-    const juros = saldo*taxaPeriodo;
-    const principal = k>carencia ? principalPorParcela : 0;
-    const semImposto = juros+principal;
-    const ir = juros*irPct;
-    const comImposto = semImposto+ir;
-    linhas.push({ parcela:k, dia:k*90, saldo, principal, juros, flat:0,
-      semImposto, ir, comImposto, mensalEquiv: comImposto/3 });
+    const naCarencia = k<=carencia;
+    const juros = saldo*(naCarencia ? taxaCarenciaMes : taxaMes);
+    const principal = naCarencia ? 0 : principalPorParcela;
+    const comImposto = juros+principal;
+    linhas.push({ parcela:k, dia:k*30, saldo, principal, juros, comImposto });
     saldo -= principal;
   }
 
   const somaPrincipal = valor;
   const somaJuros = linhas.reduce((s,l)=>s+l.juros,0);
-  const somaIR = linhas.reduce((s,l)=>s+l.ir,0);
-  const custoTotalEmprestimo = somaJuros+somaIR+flatValor;
-  const totalDesembolsado = somaPrincipal+somaJuros+somaIR;
+  const custoTotalEmprestimo = somaJuros;
+  const totalDesembolsado = somaPrincipal+somaJuros;
 
-  const ano1 = linhas.filter(l=>l.parcela>=1&&l.parcela<=4).reduce((s,l)=>s+l.comImposto,0);
+  const ano1 = linhas.filter(l=>l.parcela>=1&&l.parcela<=12).reduce((s,l)=>s+l.comImposto,0);
   const reservaMensalAno1 = ano1/12;
 
-  return { valor, carencia, parcelasAmort, taxaTri, taxaCarenciaTri, flatValor, linhas,
-    somaPrincipal, somaJuros, somaIR, custoTotalEmprestimo, totalDesembolsado, ano1, reservaMensalAno1 };
+  return { valor, carencia, parcelasAmort, taxaMes, taxaCarenciaTri, linhas,
+    somaPrincipal, somaJuros, custoTotalEmprestimo, totalDesembolsado, ano1, reservaMensalAno1 };
 }
 
 /* ======================================================================
@@ -911,8 +907,8 @@ function calcEmprestimo(p, investTotal){
    prazo total do empréstimo (ver calcComparacaoCapital).
 ====================================================================== */
 function calcCapitalProprio(valor, totalPeriodos, taxaAplicPct, irPct, custoEmprestimoPeriodo){
-  const taxaAplicTri = (taxaAplicPct||0)/4/100;
-  const bruto = valor * (Math.pow(1+taxaAplicTri, totalPeriodos) - 1);
+  const taxaAplicMes = (taxaAplicPct||0)/12/100;
+  const bruto = valor * (Math.pow(1+taxaAplicMes, totalPeriodos) - 1);
   const ir = bruto * (irPct||0)/100;
   const liquido = bruto - ir;
   const diferenca = liquido - custoEmprestimoPeriodo;
@@ -920,59 +916,53 @@ function calcCapitalProprio(valor, totalPeriodos, taxaAplicPct, irPct, custoEmpr
   // diferenca < 0: empréstimo custa mais que o capital renderia -> compensa pagar com capital próprio
   // diferencaMensal: a mesma diferença, mas "por mês" -- a conta de cabeça que todo mundo
   // faz na prática (ex.: "banco cobra 1,5% a.m., meu dinheiro rende 1% a.m., então o custo
-  // real é só o spread de 0,5% a.m." = diferencaMensal sobre o valor do empréstimo).
-  const meses = totalPeriodos*3;
+  // real é só o spread de 0,5% a.m." = diferencaMensal sobre o valor do empréstimo). totalPeriodos já é em meses.
+  const meses = totalPeriodos;
   const diferencaMensal = meses>0 ? diferenca/meses : 0;
   return { bruto, ir, liquido, diferenca, diferencaMensal, vantagem: diferenca>0 ? 'banco' : 'proprio' };
 }
 
-// Roda calcCapitalProprio pra vários horizontes (Mensal, 1, 2, 3 e 4 anos --
+// Roda calcCapitalProprio pra vários horizontes (Mensal, 1 a 12 anos --
 // só os que cabem dentro do prazo do empréstimo -- e o prazo total no fim,
 // se ele não bater exato com um desses marcos), pra comparar lado a lado:
 // financiamentos curtos saem proporcionalmente mais caros, porque a
 // carência (mais cara) pesa mais num prazo curto, e isso pode até inverter
 // a recomendação de um horizonte pro outro.
 function calcComparacaoCapital(emprestimo, taxaAplicPct, irPct){
-  const totalPeriodos = emprestimo.carencia + emprestimo.parcelasAmort;
-  // custo = juros + IR + flat (igual ao custoTotalEmprestimo) até o trimestre n --
+  const totalPeriodos = emprestimo.carencia + emprestimo.parcelasAmort; // em meses
+  // custo = só os juros (igual ao custoTotalEmprestimo) até o mês n --
   // NUNCA inclui o principal (l.principal): devolver o que foi emprestado não é
   // custo nenhum, só o juro é. (comImposto inclui principal -- serve pra saber o
   // desembolso de caixa de cada parcela, não pra medir custo do empréstimo.)
-  const custoAteTrimestre = n => emprestimo.flatValor + emprestimo.linhas
+  const custoAteMes = n => emprestimo.linhas
     .filter(l=>l.parcela>=1 && l.parcela<=n)
-    .reduce((s,l)=>s+l.juros+l.ir, 0);
+    .reduce((s,l)=>s+l.juros, 0);
 
   const horizontes = [];
 
-  // Mensal = 1/3 de trimestre: usa a MESMA composição trimestral da taxa de
-  // aplicação (só que fracionada pra 1 mês -- matematicamente equivalente a
-  // converter a taxa pra mensal). Do lado do empréstimo, soma a comissão
-  // flat inteira (paga de uma vez, no ato -- não dá pra fatiar por mês) +
-  // 1/3 do juro+IR do 1º trimestre (mesma lógica do "Vr. Mensal Equiv."
-  // da tabela de parcelas acima).
   if(totalPeriodos > 0){
-    const linha1 = emprestimo.linhas.find(l=>l.parcela===1);
-    const custoMensal = emprestimo.flatValor + (linha1 ? (linha1.juros+linha1.ir)/3 : 0);
-    horizontes.push({ label:'Mensal', periodos: 1/3, custo: custoMensal });
+    horizontes.push({ label:'Mensal', periodos: 1, custo: custoAteMes(1) });
   }
 
-  [1,2,3,4].forEach(anos=>{
-    const trimestres = anos*4;
-    if(trimestres <= totalPeriodos){
-      horizontes.push({ label: anos===1?'1 ano':`${anos} anos`, periodos: trimestres, custo: custoAteTrimestre(trimestres) });
+  // Prazos agora chegam a 10-12+ anos (carência de 2 anos + amortização
+  // longa), então os marcos vão além dos antigos 4 anos.
+  [1,2,3,4,6,8,10,12,15].forEach(anos=>{
+    const meses = anos*12;
+    if(meses <= totalPeriodos){
+      horizontes.push({ label: anos===1?'1 ano':`${anos} anos`, periodos: meses, custo: custoAteMes(meses) });
     }
   });
   // Só acrescenta "Prazo total" se ele não bater exato com um dos marcos
-  // acima (evita duas linhas idênticas quando o empréstimo já é de 1/2/3/4 anos redondos).
+  // acima (evita duas linhas idênticas quando o empréstimo já bate redondo com um dos marcos).
   if(!horizontes.some(h=>h.periodos===totalPeriodos)){
-    horizontes.push({ label: `Prazo total (${fmtAnos(totalPeriodos/4)})`, periodos: totalPeriodos, custo: emprestimo.custoTotalEmprestimo });
+    horizontes.push({ label: `Prazo total (${fmtAnos(totalPeriodos/12)})`, periodos: totalPeriodos, custo: emprestimo.custoTotalEmprestimo });
   }
 
   const resultados = horizontes.map(h => ({
     ...h,
     ...calcCapitalProprio(emprestimo.valor, h.periodos, taxaAplicPct, irPct, h.custo),
   }));
-  return { resultados, totalPeriodos, anos: totalPeriodos/4 };
+  return { resultados, totalPeriodos, anos: totalPeriodos/12 };
 }
 
 /* ======================================================================
@@ -1340,7 +1330,7 @@ function tplValuation(){
   </div>
   <div class="sec-block">
     <h3>Cálculo de Empréstimo — Financiamento da Entrada</h3>
-    <p class="hint">Memória de cálculo igual à planilha de reestruturação: carência (com taxa própria, contratual) + amortização trimestral (SAC, taxa Selic÷4) + comissão flat + IR sobre os juros.</p>
+    <p class="hint">Memória de cálculo igual à planilha de financiamento atual (BNB/FNE): carência em meses (juros próprios, contratuais, ao trimestre, cobrados mensalmente) + amortização mensal (SAC, taxa de financiamento própria ao mês) — sem comissão flat nem IR sobre os juros.</p>
     <div class="panel">
       <div class="field-grid">
         <div class="field">
@@ -1348,26 +1338,22 @@ function tplValuation(){
           <div class="money"><span class="prefix">R$</span><input id="in-fin-valor" type="text" inputmode="numeric" readonly style="background:var(--bg-panel-2); color:var(--text-dim); cursor:default;"></div>
           <p class="note" style="margin:4px 0 0;">🔗 Automático — segue o Investimento total da aba acima.</p>
         </div>
-        <div class="field"><label>Selic de referência (% a.a.)</label><input id="in-fin-selic" type="number" step="0.1"></div>
         <div class="field"><label>Taxa de juros na carência (% ao trimestre)</label><input id="in-fin-taxacarencia" type="number" step="0.001"></div>
-        <div class="field"><label>Carência (trimestres)</label><input id="in-fin-carencia" type="number" step="1"></div>
-        <div class="field"><label>Parcelas trimestrais de principal</label><input id="in-fin-parcelas" type="number" step="1"></div>
-        <div class="field"><label>Comissão flat (%)</label><input id="in-fin-flat" type="number" step="0.01"></div>
-        <div class="field"><label>IR sobre juros (%)</label><input id="in-fin-ir" type="number" step="0.001"></div>
+        <div class="field"><label>Carência (meses)</label><input id="in-fin-carencia" type="number" step="1"></div>
+        <div class="field"><label>Juros de financiamento (% ao mês)</label><input id="in-fin-taxamensal" type="number" step="0.0001"></div>
+        <div class="field"><label>Parcelas mensais de principal (pós-carência)</label><input id="in-fin-parcelas" type="number" step="1"></div>
       </div>
       <div class="kpi-row" style="margin-top:16px;">
         <div class="kpi"><div class="label">Total de juros</div><div class="value" id="kpi-fin-juros">—</div></div>
-        <div class="kpi"><div class="label">Total de IR s/ juros</div><div class="value" id="kpi-fin-ir-total">—</div></div>
-        <div class="kpi"><div class="label">Comissão flat paga</div><div class="value" id="kpi-fin-flat">—</div></div>
-        <div class="kpi"><div class="label">Custo total do empréstimo</div><div class="value" id="kpi-fin-custo">—</div><div class="sub">Juros + IR + flat</div></div>
-        <div class="kpi hi"><div class="label">Reserva mensal recomendada (ano 1)</div><div class="value" id="kpi-fin-reserva">—</div><div class="sub">Guardar todo mês pra cobrir os pagamentos trimestrais</div></div>
+        <div class="kpi"><div class="label">Custo total do empréstimo</div><div class="value" id="kpi-fin-custo">—</div><div class="sub">Só juros — sem comissão/IR nesse modelo</div></div>
+        <div class="kpi hi"><div class="label">Reserva mensal recomendada (ano 1)</div><div class="value" id="kpi-fin-reserva">—</div><div class="sub">Média das 12 primeiras parcelas mensais</div></div>
         <div class="kpi"><div class="label">Caixa mensal pós-reserva</div><div class="value" id="kpi-fin-caixa">—</div></div>
       </div>
       <div class="table-scroll" style="margin-top:18px;"><table id="tbl-emprestimo">
-        <thead><tr><th>Parcela</th><th>Dia</th><th>Saldo Devedor</th><th>Principal</th><th>Juros</th><th>Flat</th><th>Fluxo s/ Impostos</th><th>IR s/ Juros</th><th>Fluxo c/ Impostos</th><th>Vr. Mensal Equiv.</th></tr></thead>
+        <thead><tr><th>Parcela</th><th>Dia</th><th>Saldo Devedor</th><th>Principal</th><th>Juros</th><th>Parcela (R$)</th></tr></thead>
         <tbody id="emprestimo-body"></tbody>
       </table></div>
-      <p class="note">Carência: só paga juros a cada trimestre, sem amortizar o principal. Depois da carência, o principal é dividido em parcelas trimestrais iguais (SAC), com juros decrescentes sobre o saldo devedor. Reserva mensal recomendada = soma dos 4 primeiros trimestres (1º ano) ÷ 12.</p>
+      <p class="note">Carência: paga só juros todo mês (1/3 da taxa trimestral contratual, sem amortizar o principal e sem capitalizar). Depois da carência, o principal é dividido em parcelas mensais iguais (SAC), com juros decrescentes — à taxa mensal de financiamento — sobre o saldo devedor. Reserva mensal recomendada = soma dos 12 primeiros meses (1º ano) ÷ 12.</p>
     </div>
   </div>
   <div class="sec-block">
@@ -1376,12 +1362,13 @@ function tplValuation(){
     <div class="panel">
       <div class="field-grid">
         <div class="field"><label>Taxa de aplicação do capital próprio (% a.a.)</label><input id="in-fin-taxaaplic" type="number" step="0.1"></div>
+        <div class="field"><label>IR sobre o rendimento (%)</label><input id="in-fin-ir" type="number" step="0.001"></div>
       </div>
       <div class="table-scroll" style="margin-top:16px;"><table>
         <thead><tr><th>Horizonte</th><th>Rendimento bruto</th><th>IR</th><th>Rendimento líquido</th></tr></thead>
         <tbody id="capital-investido-body"></tbody>
       </table></div>
-      <p class="note">Juros compostos sobre o mesmo valor do empréstimo (a entrada), líquidos da mesma alíquota de IR configurada no empréstimo acima. "Mensal" usa a taxa de aplicação convertida pra 1 mês (mesma composição, só fracionada).</p>
+      <p class="note">Juros compostos (ao mês) sobre o mesmo valor do empréstimo (a entrada), líquidos do IR acima. "Mensal" é só o 1º mês.</p>
     </div>
   </div>
   <div class="sec-block">
@@ -1396,7 +1383,7 @@ function tplValuation(){
         <tbody id="capital-proprio-body"></tbody>
       </table></div>
       <p class="note" id="capital-narrativa" style="color:var(--text);font-weight:500;"></p>
-      <p class="note">Comparação simplificada, líquida de IR dos dois lados: se a diferença for positiva, o capital aplicado rende mais do que o empréstimo custa — vale mais a pena financiar pelo banco e deixar o caixa próprio investido. Se for negativa, o empréstimo sai mais caro do que o capital renderia — vale mais a pena pagar a entrada com capital próprio. "Diferença/mês" é a mesma diferença dividida pelo horizonte, pra comparar com a conta de cabeça: o juro real do empréstimo não é a taxa cheia do banco, é só o <i>spread</i> entre o que o banco cobra e o que o seu próprio dinheiro já rende aplicado. "Custo do empréstimo" é só juros + IR + comissão flat até aquele horizonte — nunca inclui o principal amortizado, já que devolver o que foi emprestado não é custo.</p>
+      <p class="note">Comparação simplificada, líquida de IR do lado do capital próprio: se a diferença for positiva, o capital aplicado rende mais do que o empréstimo custa — vale mais a pena financiar pelo banco e deixar o caixa próprio investido. Se for negativa, o empréstimo sai mais caro do que o capital renderia — vale mais a pena pagar a entrada com capital próprio. "Diferença/mês" é a mesma diferença dividida pelo horizonte, pra comparar com a conta de cabeça: o juro real do empréstimo não é a taxa cheia do banco, é só o <i>spread</i> entre o que o banco cobra e o que o seu próprio dinheiro já rende aplicado. "Custo do empréstimo" é só os juros até aquele horizonte — nunca inclui o principal amortizado, já que devolver o que foi emprestado não é custo.</p>
     </div>
   </div>`;
 }
@@ -1888,11 +1875,7 @@ function buildEmprestimoTable(emp){
       <td>${fmtBRL2(l.saldo)}</td>
       <td>${l.principal?fmtBRL2(l.principal):'—'}</td>
       <td>${l.juros?fmtBRL2(l.juros):'—'}</td>
-      <td>${l.flat?fmtBRL2(l.flat):'—'}</td>
-      <td>${fmtBRL2(l.semImposto)}</td>
-      <td>${l.ir?fmtBRL2(l.ir):'—'}</td>
       <td class="computed">${fmtBRL2(l.comImposto)}</td>
-      <td>${l.mensalEquiv!=null?fmtBRL2(l.mensalEquiv):'—'}</td>
     </tr>`).join('');
 }
 
@@ -2005,8 +1988,6 @@ function recomputeAll(){
   const finValEl = document.getElementById('in-fin-valor');
   if(finValEl) finValEl.value = fmtMoneyInput(m.emprestimo.valor);
   setText('kpi-fin-juros', fmtBRL(m.emprestimo.somaJuros));
-  setText('kpi-fin-ir-total', fmtBRL(m.emprestimo.somaIR));
-  setText('kpi-fin-flat', fmtBRL(m.emprestimo.flatValor));
   setText('kpi-fin-custo', fmtBRL(m.emprestimo.custoTotalEmprestimo));
   setText('kpi-fin-reserva', fmtBRL(m.emprestimo.reservaMensalAno1));
   setText('kpi-fin-caixa', fmtBRL(m.emprestimo.caixaPosReserva));
@@ -2167,7 +2148,9 @@ function refreshProposalsComputed(p, m){
     } else {
       const tds = tr.querySelectorAll('td.computed');
       const vals = [fmtBRL(c.entradaR), fmtBRL(c.saldoFin), fmtBRL(c.parcela), fmtBRL2(c.porCliente), fmtMult(c.evMRRi), fmtMult(c.evEBITDAi), isFinite(c.paybackI)?c.paybackI.toFixed(1):'N/A', fmtBRL(m.custoCompradorTotal), fmtBRL(c.caixaMensal), fmtBRLouTraco(c.caixaReal), isFinite(c.roiMeses)?c.roiMeses.toFixed(1):'N/A'];
-      tds.forEach((td,idx)=>{ if(idx>0 && vals[idx-1]!==undefined) td.textContent = vals[idx-1]; });
+      tds.forEach((td,idx)=>{
+        if(idx>0 && vals[idx-1]!==undefined) td.textContent = vals[idx-1];
+      });
     }
     const bancoInput = tr.querySelector('[data-role="banco"]');
     if(bancoInput && document.activeElement!==bancoInput) bancoInput.value = fmtMoneyInput(c.banco);
@@ -2257,11 +2240,10 @@ function fillFields(){
   set('in-metapayback', p.metaPayback);
   set('in-multmrr', p.multMRR);
   set('in-multebitda', p.multEBITDA);
-  set('in-fin-selic', p.finSelic);
-  set('in-fin-taxacarencia', p.finTaxaCarenciaPct ?? 4.6);
-  set('in-fin-carencia', p.finCarenciaTri);
-  set('in-fin-parcelas', p.finParcelasTri);
-  set('in-fin-flat', p.finFlatPct);
+  set('in-fin-taxacarencia', p.finTaxaCarenciaPct ?? 2.49);
+  set('in-fin-carencia', p.finCarenciaMeses ?? 24);
+  set('in-fin-taxamensal', p.finTaxaMensal ?? 0.6743);
+  set('in-fin-parcelas', p.finParcelasMeses ?? 120);
   set('in-fin-ir', p.finIRPct);
   set('in-fin-taxaaplic', p.finTaxaAplicPct ?? 14.5);
   set('in-intencao-valor', fmtMoneyInput(p.intencaoVendaValor));
@@ -2326,11 +2308,10 @@ function bindAll(){
   bindField('in-metapayback', (p,v)=>p.metaPayback=parseFloat(v)||0);
   bindField('in-multmrr', (p,v)=>p.multMRR=parseFloat(v)||0);
   bindField('in-multebitda', (p,v)=>p.multEBITDA=parseFloat(v)||0);
-  bindField('in-fin-selic', (p,v)=>p.finSelic=parseFloat(v)||0);
   bindField('in-fin-taxacarencia', (p,v)=>p.finTaxaCarenciaPct=parseFloat(v)||0);
-  bindField('in-fin-carencia', (p,v)=>p.finCarenciaTri=parseFloat(v)||0);
-  bindField('in-fin-parcelas', (p,v)=>p.finParcelasTri=parseFloat(v)||1);
-  bindField('in-fin-flat', (p,v)=>p.finFlatPct=parseFloat(v)||0);
+  bindField('in-fin-carencia', (p,v)=>p.finCarenciaMeses=parseFloat(v)||0);
+  bindField('in-fin-taxamensal', (p,v)=>p.finTaxaMensal=parseFloat(v)||0);
+  bindField('in-fin-parcelas', (p,v)=>p.finParcelasMeses=parseFloat(v)||1);
   bindField('in-fin-ir', (p,v)=>p.finIRPct=parseFloat(v)||0);
   bindField('in-fin-taxaaplic', (p,v)=>p.finTaxaAplicPct=parseFloat(v)||0);
   bindMoneyField('in-intencao-valor', (p,v)=>p.intencaoVendaValor=v);
