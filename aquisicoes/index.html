@@ -747,7 +747,11 @@ seedCustosPlanetaNet(true);
 // (reaproveitado do modelo antigo, onde valia 4,6% a.t.) com o valor novo da
 // planilha atual (2,49%) -- sem isso, ficaria preso no 4,6% antigo pra
 // sempre, já que não é "null" (não entra no "??" do cálculo).
-(function migrarModeloEmprestimoMensal(){
+// Função nomeada (não IIFE) -- além de rodar aqui no carregamento inicial,
+// precisa rodar de novo toda vez que applyRemoteStateNow troca app.empresas
+// pelo snapshot que vem da nuvem (que pode trazer de volta provedores ainda
+// não migrados, se ninguém mais salvou eles depois dessa mudança).
+function migrarModeloEmprestimoMensal(){
   let migrou = false;
   app.empresas.forEach(e=>{
     if(e.finCarenciaMeses == null){
@@ -759,7 +763,8 @@ seedCustosPlanetaNet(true);
     }
   });
   if(migrou) saveAppSilent();
-})();
+}
+migrarModeloEmprestimoMensal();
 function loadApp(){
   try{
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -823,6 +828,7 @@ function applyRemoteStateNow(remoteEmpresas, redeInfolink){
   }
   try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(app)); }catch(e){}
   seedCustosPlanetaNet();
+  migrarModeloEmprestimoMensal();
   renderAll();
 }
 window._applyRemoteState = applyRemoteState;
