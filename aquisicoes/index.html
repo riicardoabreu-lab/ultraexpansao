@@ -739,6 +739,27 @@ seedCustosPlanetaNet(true);
   });
   if(migrou) saveAppSilent();
 })();
+// Migração: modelo de empréstimo mudou de trimestral (Selic, carência em
+// trimestres, taxa própria 4,6% a.t.) pra mensal (carência em meses, SAC
+// mensal) -- ver calcEmprestimo. Provedores salvos antes dessa mudança não
+// têm finCarenciaMeses (campo 100% novo); usa isso como marcador pra saber
+// que ainda não passaram pelo modelo novo, e aí SOBRESCREVE finTaxaCarenciaPct
+// (reaproveitado do modelo antigo, onde valia 4,6% a.t.) com o valor novo da
+// planilha atual (2,49%) -- sem isso, ficaria preso no 4,6% antigo pra
+// sempre, já que não é "null" (não entra no "??" do cálculo).
+(function migrarModeloEmprestimoMensal(){
+  let migrou = false;
+  app.empresas.forEach(e=>{
+    if(e.finCarenciaMeses == null){
+      e.finTaxaCarenciaPct = 2.49;
+      e.finCarenciaMeses = 24;
+      e.finParcelasMeses = 120;
+      e.finTaxaMensal = 0.6743;
+      migrou = true;
+    }
+  });
+  if(migrou) saveAppSilent();
+})();
 function loadApp(){
   try{
     const raw = localStorage.getItem(STORAGE_KEY);
