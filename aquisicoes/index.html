@@ -2464,7 +2464,12 @@ function initMapIfNeeded(){
   document.getElementById('kmzRemoveBtn').style.display='inline-block';
 
   if(!leafletMap){
-    leafletMap = L.map('map', { zoomControl:true }).setView([-3.5,-40], 12);
+    // preferCanvas: com KMZ grandes (vários milhares de pontos/linhas, ex.:
+    // redes de mais de uma cidade combinadas num arquivo só), o renderer SVG
+    // padrão do Leaflet recalcula um nó de DOM por elemento a cada zoom --
+    // trava/engasga e a tela chega a "piscar" durante a animação. Canvas
+    // desenha tudo numa única superfície, muito mais rápido pra esse volume.
+    leafletMap = L.map('map', { zoomControl:true, preferCanvas:true }).setView([-3.5,-40], 12);
     const base = { "Mapa": L.tileLayer(TILE_LAYERS.osm.url, TILE_LAYERS.osm.opts).addTo(leafletMap),
                    "Satélite": L.tileLayer(TILE_LAYERS.esri.url, TILE_LAYERS.esri.opts),
                    "Topográfico": L.tileLayer(TILE_LAYERS.topo.url, TILE_LAYERS.topo.opts) };
@@ -3930,7 +3935,7 @@ function bindMapaGeralControls(idsParaRestaurar){
     return;
   }
 
-  mapaGeralMap = L.map(holder, { zoomControl:true }).setView([-3.9,-39.0], 8);
+  mapaGeralMap = L.map(holder, { zoomControl:true, preferCanvas:true }).setView([-3.9,-39.0], 8);
   const base = { "Mapa": L.tileLayer(TILE_LAYERS.osm.url, TILE_LAYERS.osm.opts).addTo(mapaGeralMap),
                  "Satélite": L.tileLayer(TILE_LAYERS.esri.url, TILE_LAYERS.esri.opts),
                  "Topográfico": L.tileLayer(TILE_LAYERS.topo.url, TILE_LAYERS.topo.opts) };
