@@ -2430,6 +2430,13 @@ async function kmzDbDelete(id){
    KMZ / KML MAP
 ====================================================================== */
 let leafletMap = null, currentKmlLayer = null, currentKmzStats = null;
+// Guarda o centro/zoom do mapa de Rede antes do renderAll() destruir e
+// recriar o Leaflet (acontece a cada snapshot em tempo real, mesmo sem o
+// usuário mexer em nada -- ver comentário em renderAll()). Sem isso,
+// loadKmlIntoMap() sempre dava fitBounds() de novo, que reseta qualquer
+// zoom/pan que a pessoa tivesse acabado de fazer -- parecia a tela "sumir
+// e voltar" pro zoom anterior.
+let _redeMapaViewSalva = null;
 // Mapa geral: vê a rede de vários provedores ao mesmo tempo, um por cima do
 // outro, cada um com sua cor -- mapa/estado completamente à parte do mapa
 // de "Rede (KMZ)" de um provedor só (acima), pra não interferir um no
@@ -3346,7 +3353,15 @@ async function loadKmlIntoMap(p){
     layer.addTo(leafletMap);
     currentKmlLayer = layer;
     const bounds = layer.getBounds ? layer.getBounds() : null;
-    if(count>0 && bounds && bounds.isValid()) leafletMap.fitBounds(bounds, {padding:[30,30]});
+    if(_redeMapaViewSalva && _redeMapaViewSalva.empresaId === p.id){
+      // Reaplica o zoom/pan que a pessoa já tinha, em vez de voltar pro
+      // enquadramento geral -- isso é só um re-render disparado por um
+      // snapshot em tempo real, não uma troca de provedor de verdade.
+      leafletMap.setView(_redeMapaViewSalva.center, _redeMapaViewSalva.zoom, {animate:false});
+      _redeMapaViewSalva = null;
+    } else if(count>0 && bounds && bounds.isValid()){
+      leafletMap.fitBounds(bounds, {padding:[30,30]});
+    }
     document.getElementById('mapMeta').innerHTML = `<span>Arquivo: <b style="color:var(--text)">${esc(stored.name)}</b></span><span>Elementos: <b style="color:var(--text)">${count}</b></span>`;
     currentKmzStats = stats;
     renderKmzStatsPanel();
@@ -4017,7 +4032,13 @@ function renderAll(){
   // (leafletMap não é null) e não recria dentro do novo <div id="map">,
   // deixando a aba Rede (KMZ) com a caixa vazia até dar F5 (que reseta essa
   // variável global zerando a página inteira).
-  if(leafletMap){ try{ leafletMap.stop(); leafletMap.remove(); }catch(e){} leafletMap = null; currentKmlLayer = null; }
+  if(leafletMap){
+    try{
+      const p = current();
+      if(p) _redeMapaViewSalva = { empresaId: p.id, center: leafletMap.getCenter(), zoom: leafletMap.getZoom() };
+    }catch(e){}
+    try{ leafletMap.stop(); leafletMap.remove(); }catch(e){} leafletMap = null; currentKmlLayer = null;
+  }
   if(mapaGeralMap){ try{ mapaGeralMap.stop(); mapaGeralMap.remove(); }catch(e){} mapaGeralMap = null; mapaGeralLayers = {}; }
   if(vistaMapaGeral){
     const idsParaRestaurar = Array.from(document.querySelectorAll('.mapaGeralChk:checked')).map(el=>el.dataset.id);
