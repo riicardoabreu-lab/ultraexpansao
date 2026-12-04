@@ -2437,6 +2437,16 @@ let leafletMap = null, currentKmlLayer = null, currentKmzStats = null;
 // zoom/pan que a pessoa tivesse acabado de fazer -- parecia a tela "sumir
 // e voltar" pro zoom anterior.
 let _redeMapaViewSalva = null;
+// Trava contra chamadas sobrepostas: loadKmlIntoMap() é assíncrona (lê
+// IndexedDB/nuvem, descompacta o KMZ, faz parse do KML) e, com arquivo
+// grande (muitos milhares de elementos), isso demora o suficiente pra um
+// snapshot em tempo real chegar e disparar initMapIfNeeded()/
+// loadKmlIntoMap() de novo ANTES da chamada anterior terminar -- as duas
+// ficam disputando o mesmo leafletMap (cada uma dá seu próprio
+// setView/fitBounds quando termina), e isso pisca entre as duas vistas
+// até a última pousar. Cada chamada pega um número de sequência; se, ao
+// terminar, já não for mais a mais recente, ela aborta sem mexer no mapa.
+let _loadKmlSeq = 0;
 // Mapa geral: vê a rede de vários provedores ao mesmo tempo, um por cima do
 // outro, cada um com sua cor -- mapa/estado completamente à parte do mapa
 // de "Rede (KMZ)" de um provedor só (acima), pra não interferir um no
@@ -3339,9 +3349,11 @@ async function getKmzFile(p){
 }
 
 async function loadKmlIntoMap(p){
+  const seq = ++_loadKmlSeq;
   try{
     if(currentKmlLayer){ leafletMap.removeLayer(currentKmlLayer); currentKmlLayer=null; }
     const stored = await getKmzFile(p);
+    if(seq !== _loadKmlSeq) return; // uma chamada mais nova já começou -- descarta esta
     if(!stored){
       document.getElementById('mapMeta').innerHTML = `<span style="color:var(--bad)">Arquivo não encontrado (nem neste navegador, nem na nuvem). Envie novamente.</span>`;
       currentKmzStats = null; renderKmzStatsPanel();
@@ -3349,7 +3361,9 @@ async function loadKmlIntoMap(p){
     }
     const blob = dataUrlToBlob(stored.dataUrl);
     const kmlText = await extractKMLFromBlob(blob, stored.name);
+    if(seq !== _loadKmlSeq) return;
     const {layer, count, stats} = parseKML(kmlText);
+    if(seq !== _loadKmlSeq) return;
     layer.addTo(leafletMap);
     currentKmlLayer = layer;
     const bounds = layer.getBounds ? layer.getBounds() : null;
