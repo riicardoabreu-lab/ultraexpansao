@@ -564,12 +564,13 @@ function montarArvore(){
   });
   function gs(n){ var r=n.grupos.slice(); n.filhos.forEach(function(f){ r=r.concat(gs(f)); }); return r; }
   function html(n){
-    var todos=gs(n), tot=0, vis=0, on=0;
-    var mtot=0; todos.forEach(function(g){ tot+=g.pts; mtot+=(g.metros||0); if(g.on){ vis+=g.pts; on++; } });
+    var todos=gs(n), tot=0, vis=0, on=0, ltot=0, lvis=0;
+    var mtot=0; todos.forEach(function(g){ tot+=g.pts; ltot+=g.lns; mtot+=(g.metros||0); if(g.on){ vis+=g.pts; lvis+=g.lns; on++; } });
+    var partes=[]; if(tot||!ltot) partes.push(vis+'/'+tot+' marcadores'); if(ltot) partes.push(lvis+'/'+ltot+(ltot===1?' cabo':' cabos')); if(mtot) partes.push(fmtM(mtot));
     var cor=(n.grupos[0]||todos[0]||{}).cor||'#888';
     var h='<div class="kz-n"><span class="sw" style="background:'+cor+'"></span>'+
       (n.filhos.length?'<button class="ch" data-t="'+n.id+'">'+(S.abertos[n.path]?'⌄':'›')+'</button>':'')+
-      '<div class="tx" data-t="'+n.id+'"><b>'+esc(n.nome)+'</b><small>'+vis+'/'+tot+' marcadores'+(mtot?' · '+fmtM(mtot):'')+'</small></div>'+
+      '<div class="tx" data-t="'+n.id+'"><b>'+esc(n.nome)+'</b><small>'+partes.join(' · ')+'</small></div>'+
       '<input type="color" data-k="'+n.id+'" value="'+cor+'" title="Cor dos ícones">'+
       '<button class="ch" data-m="'+n.id+'" title="Opções da pasta">⋮</button>'+
       '<input type="checkbox" data-c="'+n.id+'"'+(on===todos.length&&todos.length?' checked':'')+'></div>';
