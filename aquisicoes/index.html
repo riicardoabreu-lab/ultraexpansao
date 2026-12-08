@@ -923,6 +923,57 @@ function calcEmprestimo(p, investTotal){
 }
 
 /* ======================================================================
+   CÁLCULO DE EMPRÉSTIMO -- "4131" (Resolução CMN 4.131, captação externa):
+   modelo antigo, trimestral (Selic÷4 na amortização + comissão flat + IR
+   sobre os juros), igual ao que o app usava antes de trocar pro modelo
+   BNB/FNE em calcEmprestimo() acima. Mantido à parte (campos fin4131*,
+   próprios, não compartilhados com os campos fin* do BNB) só pra quem
+   ainda financia por essa via -- ver seletor "Banco BNB / 4131 / Recurso
+   próprio" na aba Propostas.
+====================================================================== */
+function calcEmprestimo4131(p, investTotal){
+  const valor = investTotal;
+  const carencia = Math.max(0, Math.round(p.fin4131CarenciaTri ?? 3));
+  const parcelasAmort = Math.max(1, Math.round(p.fin4131ParcelasTri ?? 13));
+  const taxaTri = (p.fin4131Selic ?? 14.5)/4/100;
+  const taxaCarenciaTri = (p.fin4131TaxaCarenciaPct ?? 4.6)/100;
+  const flatPct = (p.fin4131FlatPct ?? 1.6)/100;
+  const irPct = (p.fin4131IRPct ?? 17.647)/100;
+  const principalPorParcela = valor/parcelasAmort;
+
+  const linhas = [];
+  const flatValor = valor*flatPct;
+  linhas.push({ parcela:0, dia:0, saldo:valor, principal:0, juros:0, flat:flatValor,
+    semImposto: valor-flatValor, ir:0, comImposto: valor-flatValor, mensalEquiv:null });
+
+  let saldo = valor;
+  const totalPeriodos = carencia+parcelasAmort;
+  for(let k=1;k<=totalPeriodos;k++){
+    const taxaPeriodo = k<=carencia ? taxaCarenciaTri : taxaTri;
+    const juros = saldo*taxaPeriodo;
+    const principal = k>carencia ? principalPorParcela : 0;
+    const semImposto = juros+principal;
+    const ir = juros*irPct;
+    const comImposto = semImposto+ir;
+    linhas.push({ parcela:k, dia:k*90, saldo, principal, juros, flat:0,
+      semImposto, ir, comImposto, mensalEquiv: comImposto/3 });
+    saldo -= principal;
+  }
+
+  const somaPrincipal = valor;
+  const somaJuros = linhas.reduce((s,l)=>s+l.juros,0);
+  const somaIR = linhas.reduce((s,l)=>s+l.ir,0);
+  const custoTotalEmprestimo = somaJuros+somaIR+flatValor;
+  const totalDesembolsado = somaPrincipal+somaJuros+somaIR;
+
+  const ano1 = linhas.filter(l=>l.parcela>=1&&l.parcela<=4).reduce((s,l)=>s+l.comImposto,0);
+  const reservaMensalAno1 = ano1/12;
+
+  return { valor, carencia, parcelasAmort, taxaTri, taxaCarenciaTri, flatValor, linhas,
+    somaPrincipal, somaJuros, somaIR, custoTotalEmprestimo, totalDesembolsado, ano1, reservaMensalAno1 };
+}
+
+/* ======================================================================
    CAPITAL PRÓPRIO x EMPRÉSTIMO — vale a pena financiar a entrada pelo
    banco (e deixar o caixa próprio rendendo) ou pagar à vista com capital
    próprio (e não ter o custo do empréstimo)?
@@ -1086,7 +1137,14 @@ function proposalCalc(pr, p, m){
   // linhas fixas/manuais — e roda o cálculo de empréstimo em cima disso.
   // Não depende de vincular manualmente essa proposta específica.
   const investTotalHip = investTotalParaProposta(p, pr);
-  const bancoAuto = calcEmprestimo(p, investTotalHip).reservaMensalAno1;
+  // Fonte de financiamento escolhida na aba Propostas (seletor Banco BNB /
+  // 4131 / Recurso próprio) -- "proprio" não tem custo de empréstimo nenhum
+  // (a entrada sai do caixa, sem banco), os outros dois rodam cada um seu
+  // próprio modelo de cálculo (ver calcEmprestimo/calcEmprestimo4131).
+  const financiamentoModo = p.financiamentoModo || 'bnb';
+  const bancoAuto = financiamentoModo==='proprio' ? 0
+    : financiamentoModo==='4131' ? calcEmprestimo4131(p, investTotalHip).reservaMensalAno1
+    : calcEmprestimo(p, investTotalHip).reservaMensalAno1;
   const bancoManualAtivo = pr.bancoManual!=null;
   const banco = bancoManualAtivo ? pr.bancoManual : bancoAuto;
   const caixaReal = caixaMensal - banco;
@@ -1416,10 +1474,17 @@ function tplValuation(){
 }
 
 function tplPropostas(){
+  const p = current();
+  const modoFin = p?.financiamentoModo || 'bnb';
   return `
   <div class="sec-block">
     <h3>Simulador de propostas</h3>
-    <p class="hint">Quanto podemos ofertar — edite valor, entrada e parcelas de cada cenário.</p>
+    <p class="hint">Quanto podemos ofertar — edite valor, entrada e parcelas de cada cenário. A coluna "Banco" usa a fonte de financiamento escolhida abaixo.</p>
+    <div class="ctabs" id="financiamentoTabs" style="max-width:460px;margin-bottom:16px;">
+      <button class="ctab-btn ${modoFin==='bnb'?'active':''}" data-modo="bnb" type="button">Banco BNB</button>
+      <button class="ctab-btn ${modoFin==='4131'?'active':''}" data-modo="4131" type="button">4131</button>
+      <button class="ctab-btn ${modoFin==='proprio'?'active':''}" data-modo="proprio" type="button">Recurso próprio</button>
+    </div>
     <div class="panel">
       <div class="table-scroll"><table id="tbl-propostas">
         <thead><tr>
@@ -2304,6 +2369,15 @@ function updateMotivoUI(){
   toggle.classList.toggle('filled', !!(p.motivoDescarte && p.motivoDescarte.trim()));
 }
 function bindAll(){
+  document.getElementById('financiamentoTabs')?.querySelectorAll('.ctab-btn').forEach(btn=>{
+    btn.onclick = () => {
+      current().financiamentoModo = btn.dataset.modo;
+      saveApp();
+      document.getElementById('financiamentoTabs').querySelectorAll('.ctab-btn').forEach(b=> b.classList.toggle('active', b===btn));
+      buildPropostasTable();
+      recomputeAll();
+    };
+  });
   bindField('pname', (p,v)=>{ p.nome=v; });
   document.getElementById('pstatus').onchange = e => {
     current().status = e.target.value;
