@@ -1138,11 +1138,14 @@ function proposalCalc(pr, p, m){
   // Não depende de vincular manualmente essa proposta específica.
   const investTotalHip = investTotalParaProposta(p, pr);
   // Fonte de financiamento escolhida na aba Propostas (seletor Banco BNB /
-  // 4131 / Recurso próprio) -- "proprio" não tem custo de empréstimo nenhum
-  // (a entrada sai do caixa, sem banco), os outros dois rodam cada um seu
-  // próprio modelo de cálculo (ver calcEmprestimo/calcEmprestimo4131).
+  // 4131 / Recurso próprio) -- "proprio" não toma empréstimo, mas trata a
+  // entrada como custo de oportunidade: o que ela renderia se, em vez de
+  // sair do caixa, tivesse ficado aplicada no banco (mesma taxa/mês da
+  // "Taxa de aplicação do capital próprio" usada em Investimento &
+  // Valuation -- referência de Selic atual). Os outros dois modos rodam
+  // cada um seu próprio modelo de empréstimo (calcEmprestimo/calcEmprestimo4131).
   const financiamentoModo = p.financiamentoModo || 'bnb';
-  const bancoAuto = financiamentoModo==='proprio' ? 0
+  const bancoAuto = financiamentoModo==='proprio' ? entradaR*((p.finTaxaAplicPct ?? 14.5)/12/100)
     : financiamentoModo==='4131' ? calcEmprestimo4131(p, investTotalHip).reservaMensalAno1
     : calcEmprestimo(p, investTotalHip).reservaMensalAno1;
   const bancoManualAtivo = pr.bancoManual!=null;
