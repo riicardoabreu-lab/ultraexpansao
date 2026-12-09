@@ -76,16 +76,32 @@ async function encontrarLinha(auth, dataISO) {
   return null;
 }
 
+const DIAS_SEMANA = ['domingo','segunda-feira','terça-feira','quarta-feira','quinta-feira','sexta-feira','sábado'];
+
+// Se a data não existe na coluna A (dia pulado/digitado errado na planilha),
+// acrescenta uma linha nova no fim em vez de perder o lançamento.
+async function criarLinhaData(auth, dataISO) {
+  const [y, m, d] = dataISO.split('-');
+  const dia = DIAS_SEMANA[new Date(Date.UTC(+y, +m - 1, +d)).getUTCDay()];
+  const url = `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${encodeURIComponent(SHEET_NAME + '!A:B')}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`;
+  const { data } = await auth.request({ url, method: 'POST', data: { values: [[`${d}/${m}/${y}`, dia]] } });
+  const mm = /!A(\d+)/.exec((data.updates && data.updates.updatedRange) || '');
+  return mm ? Number(mm[1]) : null;
+}
+
 async function sincronizarData(auth, dataISO) {
   const snap = await getDb().collection('producao_equipe').doc(dataISO).get();
   if (!snap.exists) return { ok: false, motivo: 'dia não encontrado no Firestore' };
   const equipes = snap.data().equipes || {};
 
-  const linha = await encontrarLinha(auth, dataISO);
-  if (!linha) return { ok: false, motivo: `data ${dataISO} não encontrada na coluna A da planilha` };
+  let linha = await encontrarLinha(auth, dataISO);
+  let linhaCriada = false;
+  if (!linha) { linha = await criarLinhaData(auth, dataISO); linhaCriada = true; }
+  if (!linha) return { ok: false, motivo: `data ${dataISO} não encontrada na coluna A da planilha e não foi possível criar a linha` };
 
   const updates = [];
   const bairros = [];
+  const semColuna = Object.keys(equipes).filter(n => !COLUNA_POR_EQUIPE[n]);
   for (const [nomeEquipe, col] of Object.entries(COLUNA_POR_EQUIPE)) {
     const e = equipes[nomeEquipe];
     if (!e) continue; // não lançado ainda - não sobrescreve o que já está na planilha
@@ -94,10 +110,12 @@ async function sincronizarData(auth, dataISO) {
     if (e.bairro) bairros.push(e.bairro);
   }
   if (bairros.length) updates.push({ range: `${SHEET_NAME}!${COLUNA_BAIRRO}${linha}`, values: [[bairros.join(' / ')]] });
-  if (!updates.length) return { ok: false, motivo: 'nenhuma equipe mapeada (Gutembergue/Yan) lançada nesse dia' };
+  if (!updates.length) return { ok: false, motivo: 'nenhuma equipe mapeada (Gutembergue/Yan/Felipe) lançada nesse dia', equipesSemColuna: semColuna };
 
   await sheetsBatchUpdate(auth, updates);
-  return { ok: true, linha, colunasAtualizadas: updates.map(u => u.range) };
+  const r = { ok: true, linha, linhaCriada, colunasAtualizadas: updates.map(u => u.range) };
+  if (semColuna.length) { r.ok = false; r.motivo = `equipe(s) sem coluna na planilha: ${semColuna.join(', ')}`; r.equipesSemColuna = semColuna; }
+  return r;
 }
 
 module.exports = async (req, res) => {
@@ -108,7 +126,7 @@ module.exports = async (req, res) => {
     // testar/forçar manualmente direto pela URL (sem corpo de requisição).
     const params = { ...req.query, ...body };
 
-    if (req.method === 'GET' && !params.data && !params.backfillAll && !params.addTeam && !params.removerFantasma && !params.verProvedor) {
+    if (req.method === 'GET' && !params.data && !params.backfillAll && !params.recentes && !params.addTeam && !params.removerFantasma && !params.verProvedor) {
       // Só pra configuração inicial: descobrir o e-mail da service account
       // pra compartilhar a planilha como Editor com ela. Não expõe a chave privada.
       res.status(200).json({ clientEmail: carregarCredencial().clientEmail });
@@ -169,6 +187,18 @@ module.exports = async (req, res) => {
     }
 
     const auth = getSheetsAuth();
+
+    if (params.recentes) {
+      const n = Math.min(Number(params.recentes) || 7, 31);
+      const resultados = [];
+      for (let i = 0; i < n; i++) {
+        const dt = new Date(Date.now() - 3 * 3600 * 1000 - i * 86400000).toISOString().slice(0, 10); // fuso Brasília
+        const r = await sincronizarData(auth, dt);
+        if (r.ok || !/não encontrado no Firestore/.test(r.motivo || '')) resultados.push({ data: dt, ...r });
+      }
+      res.status(200).json({ ok: true, resultados });
+      return;
+    }
 
     if (params.backfillAll) {
       const snaps = await getDb().collection('producao_equipe').get();

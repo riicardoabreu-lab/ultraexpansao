@@ -783,7 +783,8 @@ document.getElementById('btn-salvar-dia').addEventListener('click', ()=>{
     .then(()=>{
       toast('Dia salvo ✓');
       fetch('/api/producao-equipe-sheets-sync', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({data}) })
-        .catch(err=>console.error('sync planilha falhou:', err));
+        .then(r=>r.json()).then(r=>{ if(!r.ok){ console.error('sync planilha:', r); toast('Salvo no app, mas NÃO foi pra planilha: '+(r.motivo||r.error||'erro')); } })
+        .catch(err=>{ console.error('sync planilha falhou:', err); toast('Salvo no app, mas a planilha não respondeu'); });
     })
     .catch(err=>{ console.error(err); toast('Erro ao salvar'); });
 });
