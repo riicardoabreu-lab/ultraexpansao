@@ -14,7 +14,9 @@ const COLUNA_POR_EQUIPE = { 'Gutembergue': 'C', 'Yan': 'D', 'Felipe': 'E', 'Mais
 // Compara nomes sem acento/maiúscula/espaço sobrando (ex.: "maisson " = "Maisson").
 const norm = n => String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
 const COLUNA_NORM = Object.fromEntries(Object.entries(COLUNA_POR_EQUIPE).map(([k, v]) => [norm(k), v]));
-const COLUNA_BAIRRO = 'F';
+// Bairro/atividade de cada equipe na própria coluna: F = Equipe 1 (Bairro), G = Equipe 2 (Bairro), H = Equipe 3 (Bairro).
+const COLUNA_BAIRRO_POR_EQUIPE = { 'Gutembergue': 'F', 'Yan': 'G', 'Felipe': 'H', 'Maisson': 'H' };
+const BAIRRO_NORM = Object.fromEntries(Object.entries(COLUNA_BAIRRO_POR_EQUIPE).map(([k, v]) => [norm(k), v]));
 const STATUS_PLANILHA = { folga: 'FOLGA', feriado: 'FERIADO', dayoff: 'Day Off', atestado: 'ATESTADO', outro: 'OUTRO' };
 
 // Mesmo padrão de api/_lib/geogrid.js (FIREBASE_SERVICE_ACCOUNT_B64 é o
@@ -103,16 +105,14 @@ async function sincronizarData(auth, dataISO) {
   if (!linha) return { ok: false, motivo: `data ${dataISO} não encontrada na coluna A da planilha e não foi possível criar a linha` };
 
   const updates = [];
-  const bairros = [];
   const semColuna = Object.keys(equipes).filter(n => !COLUNA_NORM[norm(n)]);
   for (const [nomeEquipe, e] of Object.entries(equipes)) {
     const col = COLUNA_NORM[norm(nomeEquipe)];
     if (!col || !e) continue; // não lançado ainda - não sobrescreve o que já está na planilha
     const valor = e.tipo === 'numero' ? (Number(e.valor) || 0) : (STATUS_PLANILHA[e.tipo] || '');
     updates.push({ range: `${SHEET_NAME}!${col}${linha}`, values: [[valor]] });
-    if (e.bairro) bairros.push(e.bairro);
+    if (e.bairro) updates.push({ range: `${SHEET_NAME}!${BAIRRO_NORM[norm(nomeEquipe)]}${linha}`, values: [[e.bairro]] });
   }
-  if (bairros.length) updates.push({ range: `${SHEET_NAME}!${COLUNA_BAIRRO}${linha}`, values: [[bairros.join(' / ')]] });
   if (!updates.length) return { ok: false, motivo: 'nenhuma equipe mapeada (Gutembergue/Yan/Felipe) lançada nesse dia', equipesSemColuna: semColuna };
 
   await sheetsBatchUpdate(auth, updates);
