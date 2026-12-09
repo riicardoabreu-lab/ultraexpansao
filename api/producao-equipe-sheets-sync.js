@@ -129,7 +129,7 @@ module.exports = async (req, res) => {
     // testar/forçar manualmente direto pela URL (sem corpo de requisição).
     const params = { ...req.query, ...body };
 
-    if (req.method === 'GET' && !params.data && !params.backfillAll && !params.recentes && !params.addTeam && !params.removerFantasma && !params.verProvedor) {
+    if (req.method === 'GET' && !params.data && !params.backfillAll && !params.recentes && !params.addTeam && !params.removeTeam && !params.removerFantasma && !params.verProvedor) {
       // Só pra configuração inicial: descobrir o e-mail da service account
       // pra compartilhar a planilha como Editor com ela. Não expõe a chave privada.
       res.status(200).json({ clientEmail: carregarCredencial().clientEmail });
@@ -147,6 +147,17 @@ module.exports = async (req, res) => {
       const snap = await ref.get();
       const nomes = snap.exists ? (snap.data().nomes || []) : ['Equipe 1', 'Equipe 2'];
       if (!nomes.includes(params.addTeam)) nomes.push(params.addTeam);
+      await ref.set({ nomes });
+      res.status(200).json({ ok: true, nomes });
+      return;
+    }
+
+    // Tira a equipe da lista ativa (producao_equipe_config/times) sem apagar
+    // nenhum lançamento - equivalente ao 🗑 do painel Equipes.
+    if (params.removeTeam) {
+      const ref = getDb().collection('producao_equipe_config').doc('times');
+      const snap = await ref.get();
+      const nomes = (snap.exists ? (snap.data().nomes || []) : []).filter(n => n !== params.removeTeam);
       await ref.set({ nomes });
       res.status(200).json({ ok: true, nomes });
       return;

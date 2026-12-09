@@ -549,7 +549,11 @@ function toast(msg){
   clearTimeout(window._toastTimer);
   window._toastTimer = setTimeout(()=>el.classList.remove('on'), 2600);
 }
-function corTime(nome){ const i = TIMES.indexOf(nome); return CORES[(i>=0?i:0) % CORES.length]; }
+// Equipes ativas = TIMES (config). Equipes removidas continuam existindo só no
+// histórico (dias em que lançaram): estas funções acrescentam elas onde há dados.
+function timesTodos(){ const s = new Set(TIMES); Object.keys(DIAS).forEach(k=>Object.keys((DIAS[k]&&DIAS[k].equipes)||{}).forEach(n=>s.add(n))); return [...s]; }
+function timesDoPeriodo(chaves){ const s = new Set(TIMES); chaves.forEach(k=>Object.keys((DIAS[k]&&DIAS[k].equipes)||{}).forEach(n=>s.add(n))); return [...s]; }
+function corTime(nome){ const i = timesTodos().indexOf(nome); return CORES[(i>=0?i:0) % CORES.length]; }
 function normalizar(txt){ return (txt||'').toString().normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase(); }
 function fmtISO(d){ return d.toISOString().slice(0,10); }
 function diaSemanaDe(iso){ const [y,m,d] = iso.split('-').map(Number); return DIAS_SEMANA[new Date(y,m-1,d).getDay()]; }
@@ -662,16 +666,17 @@ function renderPainel(){
   const nomeMes = MESES[mesAtual.getMonth()];
   document.getElementById('mes-label').textContent = `${nomeMes.charAt(0).toUpperCase()}${nomeMes.slice(1)} de ${mesAtual.getFullYear()}`;
   const chaves = diasDoMes(mesAtual);
+  const TP = timesDoPeriodo(chaves);
   let total = 0, diasTrabalhados = 0, diasParados = 0;
-  const porTime = {}; TIMES.forEach(t=>porTime[t] = {total:0, dias:0});
-  const labelsDias = [], datasetsPorTime = {}; TIMES.forEach(t=>datasetsPorTime[t]=[]);
+  const porTime = {}; TP.forEach(t=>porTime[t] = {total:0, dias:0});
+  const labelsDias = [], datasetsPorTime = {}; TP.forEach(t=>datasetsPorTime[t]=[]);
 
   chaves.forEach(k=>{
     const dia = DIAS[k];
     const [,,dd] = k.split('-');
     labelsDias.push(dd);
     let algumNumero = false, algumParado = false;
-    TIMES.forEach(t=>{
+    TP.forEach(t=>{
       const e = dia.equipes && dia.equipes[t];
       const v = valorNumerico(e);
       datasetsPorTime[t].push(v);
@@ -687,13 +692,13 @@ function renderPainel(){
   document.getElementById('kpi-dias-sub').textContent = `${diasParados} dia(s) parado(s) (folga/feriado)`;
 
   let melhorNome = null, melhorTotal = -1;
-  TIMES.forEach(t=>{ if(porTime[t].total > melhorTotal){ melhorTotal = porTime[t].total; melhorNome = t; } });
+  TP.forEach(t=>{ if(porTime[t].total > melhorTotal){ melhorTotal = porTime[t].total; melhorNome = t; } });
   document.getElementById('kpi-melhor').textContent = melhorTotal>0 ? melhorNome : '—';
   document.getElementById('kpi-melhor-sub').textContent = melhorTotal>0 ? `${melhorTotal.toLocaleString('pt-BR')} no mês` : 'sem dados';
 
   // gráfico
   const ctx = document.getElementById('chart-diario').getContext('2d');
-  const datasets = TIMES.map(t=>({
+  const datasets = TP.map(t=>({
     label: t, data: datasetsPorTime[t], backgroundColor: corTime(t), borderRadius: 4, maxBarThickness: 22,
   }));
   if(chartDiario) chartDiario.destroy();
@@ -709,12 +714,12 @@ function renderPainel(){
       plugins: { legend:{display:false}, tooltip:{backgroundColor:'#222228', borderColor:'rgba(255,255,255,.13)', borderWidth:1, padding:10, titleFont:{size:12}, bodyFont:{size:12}} },
     }
   });
-  document.getElementById('legend-diario').innerHTML = TIMES.map(t=>
+  document.getElementById('legend-diario').innerHTML = TP.map(t=>
     `<span class="li"><span class="dotc" style="background:${corTime(t)}"></span>${t}</span>`
   ).join('');
 
   // ranking por equipe
-  document.getElementById('rank-grid').innerHTML = TIMES.map(t=>{
+  document.getElementById('rank-grid').innerHTML = TP.map(t=>{
     const media = porTime[t].dias ? (porTime[t].total/porTime[t].dias) : 0;
     return `<div class="rank-card" style="border-left-color:${corTime(t)}">
       <div class="rank-name"><span class="sw" style="background:${corTime(t)}"></span>${t}</div>
@@ -797,7 +802,7 @@ document.getElementById('btn-apagar-dia').addEventListener('click', ()=>{
 
 // ---------- histórico ----------
 function linhaDiaHTML(k, dia, equipeFiltro){
-  const equipesParaMostrar = equipeFiltro ? [equipeFiltro] : TIMES;
+  const equipesParaMostrar = equipeFiltro ? [equipeFiltro] : TIMES.concat(Object.keys(dia.equipes||{}).filter(n=>!TIMES.includes(n)));
   const celulasEquipes = equipesParaMostrar.map(t=>{
     const e = dia.equipes && dia.equipes[t];
     if(!e) return '<span class="tag tmu">—</span>';
@@ -829,7 +834,7 @@ function ligarAcoesLinha(tbody){
 }
 
 function renderHistorico(){
-  document.getElementById('th-equipes').textContent = TIMES.join(' · ');
+  document.getElementById('th-equipes').textContent = timesTodos().join(' · ');
   const chaves = Object.keys(DIAS).sort().reverse();
   const tbody = document.querySelector('#tabela-historico tbody');
   document.getElementById('historico-vazio').style.display = chaves.length ? 'none' : 'block';
@@ -844,7 +849,7 @@ function renderMes(){
   const inp = document.getElementById('pm-mes');
   if(!inp.value){ const h = new Date(); inp.value = h.getFullYear()+'-'+String(h.getMonth()+1).padStart(2,'0'); }
   const mes = inp.value;
-  const pessoas = TIMES.map(t=>({ nome:t, dias:0, total:0, folga:0, atestado:0, feriado:0, outros:0, atv:{} }));
+  const pessoas = timesDoPeriodo(Object.keys(DIAS).filter(k=>k.slice(0,7)===mes)).map(t=>({ nome:t, dias:0, total:0, folga:0, atestado:0, feriado:0, outros:0, atv:{} }));
   let algum = false;
   Object.keys(DIAS).filter(k=>k.slice(0,7)===mes).sort().forEach(k=>{
     const dia = DIAS[k];
@@ -898,14 +903,14 @@ function renderPesquisa(){
   renderMes();
   const selEquipe = document.getElementById('pq-equipe');
   const opcoesAtuais = [...selEquipe.options].slice(1).map(o=>o.value).join('|');
-  if(opcoesAtuais !== TIMES.join('|')){
+  if(opcoesAtuais !== timesTodos().join('|')){
     const valorAnterior = selEquipe.value;
-    selEquipe.innerHTML = '<option value="">Todas</option>' + TIMES.map(t=>`<option value="${t.replace(/"/g,'&quot;')}">${t}</option>`).join('');
-    if(TIMES.includes(valorAnterior)) selEquipe.value = valorAnterior;
+    selEquipe.innerHTML = '<option value="">Todas</option>' + timesTodos().map(t=>`<option value="${t.replace(/"/g,'&quot;')}">${t}</option>`).join('');
+    if(timesTodos().includes(valorAnterior)) selEquipe.value = valorAnterior;
   }
   const texto = document.getElementById('pq-texto').value.trim().toLowerCase();
   const equipeFiltro = selEquipe.value;
-  document.getElementById('th-equipes-pq').textContent = equipeFiltro || TIMES.join(' · ');
+  document.getElementById('th-equipes-pq').textContent = equipeFiltro || timesTodos().join(' · ');
   const de = document.getElementById('pq-de').value;
   const ate = document.getElementById('pq-ate').value;
 
@@ -914,7 +919,7 @@ function renderPesquisa(){
     const dia = DIAS[k];
     if(equipeFiltro && !(dia.equipes && dia.equipes[equipeFiltro])) return false;
     if(texto){
-      const equipesDoDia = equipeFiltro ? [equipeFiltro] : TIMES;
+      const equipesDoDia = equipeFiltro ? [equipeFiltro] : timesTodos();
       const bate = equipesDoDia.some(t=>{
         const e = dia.equipes && dia.equipes[t];
         if(!e) return false;
@@ -1011,7 +1016,7 @@ function atribuirEntradasProvedores(){
   });
   Object.keys(DIAS).sort().reverse().forEach(k=>{
     const dia = DIAS[k];
-    TIMES.forEach(t=>{
+    timesTodos().forEach(t=>{
       const e = dia.equipes && dia.equipes[t];
       if(!e || e.tipo!=='numero' || !e.bairro) return;
       const bairroNorm = normProv(e.bairro);
