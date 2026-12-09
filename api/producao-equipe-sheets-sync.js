@@ -10,7 +10,10 @@ const { JWT } = require('google-auth-library');
 // das equipes vai pra coluna F (empurrada quando a coluna E foi inserida).
 const SPREADSHEET_ID = '12jcrDCRVm-E9lV9euPTzQIXuhZlJaW7QADw3lLu1m-c';
 const SHEET_NAME = 'Página1';
-const COLUNA_POR_EQUIPE = { 'Gutembergue': 'C', 'Yan': 'D', 'Felipe': 'E' };
+const COLUNA_POR_EQUIPE = { 'Gutembergue': 'C', 'Yan': 'D', 'Felipe': 'E', 'Maisson': 'E' };
+// Compara nomes sem acento/maiúscula/espaço sobrando (ex.: "maisson " = "Maisson").
+const norm = n => String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+const COLUNA_NORM = Object.fromEntries(Object.entries(COLUNA_POR_EQUIPE).map(([k, v]) => [norm(k), v]));
 const COLUNA_BAIRRO = 'F';
 const STATUS_PLANILHA = { folga: 'FOLGA', feriado: 'FERIADO', dayoff: 'Day Off', atestado: 'ATESTADO', outro: 'OUTRO' };
 
@@ -101,10 +104,10 @@ async function sincronizarData(auth, dataISO) {
 
   const updates = [];
   const bairros = [];
-  const semColuna = Object.keys(equipes).filter(n => !COLUNA_POR_EQUIPE[n]);
-  for (const [nomeEquipe, col] of Object.entries(COLUNA_POR_EQUIPE)) {
-    const e = equipes[nomeEquipe];
-    if (!e) continue; // não lançado ainda - não sobrescreve o que já está na planilha
+  const semColuna = Object.keys(equipes).filter(n => !COLUNA_NORM[norm(n)]);
+  for (const [nomeEquipe, e] of Object.entries(equipes)) {
+    const col = COLUNA_NORM[norm(nomeEquipe)];
+    if (!col || !e) continue; // não lançado ainda - não sobrescreve o que já está na planilha
     const valor = e.tipo === 'numero' ? (Number(e.valor) || 0) : (STATUS_PLANILHA[e.tipo] || '');
     updates.push({ range: `${SHEET_NAME}!${col}${linha}`, values: [[valor]] });
     if (e.bairro) bairros.push(e.bairro);
