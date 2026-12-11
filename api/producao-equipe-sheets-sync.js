@@ -175,7 +175,9 @@ module.exports = async (req, res) => {
       const achadas = params.buscar
         ? chaves.filter(k => k.includes(params.buscar) || String(edData[k]).includes(params.buscar)).map(k => ({ chave: k, valor: String(edData[k]).slice(0, 400) }))
         : [];
-      res.status(200).json({ projeto: params.kmzDiag, totalDocs: docs.length, edits: { existe: !!ed, chaves: chaves.length, bytes: docs.find(d => d.id === 'edits')?.bytes || 0, limiteBytes: 1048576 }, maiores: docs.sort((a, b) => b.bytes - a.bytes).slice(0, 5), achadas });
+      let nosPontos = [];
+      if (params.buscar) for (const d of snap.docs) { if (d.id === 'edits' || d.id === 'meta') continue; const j = String(d.data().j || ''); let i = -1; while ((i = j.indexOf(params.buscar, i + 1)) >= 0 && nosPontos.length < 5) nosPontos.push({ doc: d.id, trecho: j.slice(Math.max(0, i - 60), i + 120) }); }
+      res.status(200).json({ nosPontos, projeto: params.kmzDiag, totalDocs: docs.length, edits: { existe: !!ed, chaves: chaves.length, bytes: docs.find(d => d.id === 'edits')?.bytes || 0, limiteBytes: 1048576 }, maiores: docs.sort((a, b) => b.bytes - a.bytes).slice(0, 5), achadas });
       return;
     }
 
