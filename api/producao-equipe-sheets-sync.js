@@ -129,7 +129,7 @@ module.exports = async (req, res) => {
     // testar/forçar manualmente direto pela URL (sem corpo de requisição).
     const params = { ...req.query, ...body };
 
-    if (req.method === 'GET' && !params.data && !params.backfillAll && !params.recentes && !params.addTeam && !params.removeTeam && !params.removerFantasma && !params.verProvedor) {
+    if (req.method === 'GET' && !params.data && !params.backfillAll && !params.recentes && !params.addTeam && !params.removeTeam && !params.removerFantasma && !params.verProvedor && !params.kmzDiag) {
       // Só pra configuração inicial: descobrir o e-mail da service account
       // pra compartilhar a planilha como Editor com ela. Não expõe a chave privada.
       res.status(200).json({ clientEmail: carregarCredencial().clientEmail });
@@ -160,6 +160,22 @@ module.exports = async (req, res) => {
       const nomes = (snap.exists ? (snap.data().nomes || []) : []).filter(n => n !== params.removeTeam);
       await ref.set({ nomes });
       res.status(200).json({ ok: true, nomes });
+      return;
+    }
+
+    // Diagnóstico SOMENTE LEITURA do KMZ de um projeto (?kmzDiag=Connect+CE&buscar=26693):
+    // tamanho do doc de edições (limite do Firestore: 1 MiB) e se a caixa buscada está nele.
+    if (params.kmzDiag) {
+      const col = getDb().collection('producao_equipe_provedores').doc(params.kmzDiag).collection('kmz');
+      const snap = await col.get();
+      const docs = snap.docs.map(d => ({ id: d.id, bytes: Buffer.byteLength(JSON.stringify(d.data()), 'utf8') }));
+      const ed = snap.docs.find(d => d.id === 'edits');
+      const edData = ed ? ed.data() : {};
+      const chaves = Object.keys(edData);
+      const achadas = params.buscar
+        ? chaves.filter(k => k.includes(params.buscar) || String(edData[k]).includes(params.buscar)).map(k => ({ chave: k, valor: String(edData[k]).slice(0, 400) }))
+        : [];
+      res.status(200).json({ projeto: params.kmzDiag, totalDocs: docs.length, edits: { existe: !!ed, chaves: chaves.length, bytes: docs.find(d => d.id === 'edits')?.bytes || 0, limiteBytes: 1048576 }, maiores: docs.sort((a, b) => b.bytes - a.bytes).slice(0, 5), achadas });
       return;
     }
 
