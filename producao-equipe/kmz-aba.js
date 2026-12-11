@@ -239,7 +239,18 @@ function fotoDb(cb){
   try{ var rq=indexedDB.open('kmzfotos-v1',1); rq.onupgradeneeded=function(){ rq.result.createObjectStore('f',{keyPath:'id'}); };
     rq.onsuccess=function(){ FQ.db=rq.result; cb(FQ.db); }; rq.onerror=function(){ cb(null); }; }catch(e){ cb(null); }
 }
-var PEND={dados:false,fotos:0};
+var PEND={dados:false,fotos:0,ed:{}};
+// Selo de sincronização por caixa (mostrado no card): pend = aguardando servidor/internet, ok = confirmado, erro = recusado.
+function selo(){
+  var el=$('kz-sync'); if(!el || !S.atual) return;
+  var st=PEND.ed[kEd(S.atual)];
+  if(st==='pend') el.innerHTML='<span style="color:#f59e0b;font-weight:600">'+(navigator.onLine?'⏳ Enviando ao servidor…':'⏳ Sem internet — guardado no aparelho, sobe sozinho quando voltar')+'</span>';
+  else if(st==='ok') el.innerHTML='<span style="color:#16a34a;font-weight:600">✓ Salvo no servidor</span>';
+  else if(st==='erro') el.innerHTML='<span style="color:#dc2626;font-weight:600">❌ NÃO foi salvo — toque em Editar e salve de novo</span>';
+  else el.innerHTML='';
+}
+window._kmzEdSync=function(k,st){ PEND.ed[k]=st; selo(); };
+window.addEventListener('online',selo); window.addEventListener('offline',selo);
 function faixa(){
   var b=$('kz-pend');
   if(!b){ b=document.createElement('div'); b.id='kz-pend'; b.style.cssText='position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:99999;background:#b45309;color:#fff;padding:8px 14px;border-radius:20px;font:600 13px system-ui,sans-serif;box-shadow:0 2px 8px #0006;display:none;max-width:92vw;text-align:center'; document.body.appendChild(b); }
@@ -373,6 +384,7 @@ function kEd(p){ return p._nk||p._k||chave(p); }
 function edGravar(k, v){
   S.dados.ed=S.dados.ed||{};
   var cheio=Object.assign({}, S.dados.ed[k]||{}, v);
+  PEND.ed[k]='pend'; selo();
   return window._kmzApi.salvarEdit(S.prov, k, cheio).then(function(){ S.dados.ed[k]=cheio; });
 }
 function montarDados(carregado){
@@ -753,14 +765,14 @@ function rotular(){
 }
 function abrirCard(p){
   S.atual=p; var c=$('kz-card');
-  c.innerHTML='<h4>'+esc(p[1]||p[0]||'Sem nome')+'</h4><div class="p">'+esc(S.dados.pastas[p[4]]||'')+' · '+p[2]+', '+p[3]+'</div>'+
+  c.innerHTML='<h4>'+esc(p[1]||p[0]||'Sem nome')+'</h4><div class="p">'+esc(S.dados.pastas[p[4]]||'')+' · '+p[2]+', '+p[3]+'</div><div class="p" id="kz-sync"></div>'+
     (p[5]?'<pre>'+esc(p[5])+'</pre>':'')+
     (p[6]?'<pre><b>Referência:</b> '+esc(p[6])+'</pre>':'')+
     '<div class="acoes"><button class="kz-btn pri" id="kz-nav">🧭 Navegar</button><button class="kz-btn" id="kz-ed">✏️ Editar</button><button class="kz-btn" id="kz-cp">📋 Copiar coord.</button><button class="kz-btn" id="kz-dl">🗑️ Excluir</button>'+
     (S.cfg.foto ? '<button class="kz-btn" id="kz-ft">📷 Adicionar fotos</button><input type="file" id="kz-fi" accept="image/*" multiple hidden>' : '')+
     (!S.cfg.foto && S.cfg.onFotografar && (p[0]||/\d{5}/.test(p[1])) ? '<button class="kz-btn" id="kz-foto">📷 Fotografar esta caixa</button>':'')+
     '<button class="kz-btn" id="kz-fch">Fechar</button></div>';
-  c.style.display='block'; $('kz-add').style.display='none';
+  c.style.display='block'; $('kz-add').style.display='none'; selo();
   $('kz-nav').onclick=function(){ window.open('https://www.google.com/maps/dir/?api=1&destination='+p[2]+','+p[3],'_blank'); };
   $('kz-cp').onclick=function(){ var t=p[2]+', '+p[3]; if(navigator.clipboard) navigator.clipboard.writeText(t); msg('Coordenadas copiadas: '+t); };
   $('kz-ed').onclick=function(){ editarCard(p); };
