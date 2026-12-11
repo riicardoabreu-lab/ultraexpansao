@@ -34,7 +34,8 @@
     const t = setTimeout(() => {
       if(fim) return; fim = true;
       if(window._kmzPendente) window._kmzPendente(true);
-      waitForPendingWrites(fsDb).then(() => { if(window._kmzPendente) window._kmzPendente(false); });
+      // p só resolve quando o servidor confirma e REJEITA se o servidor recusar (ex.: sessão vencida) - antes esse erro sumia calado.
+      p.then(() => { if(window._kmzPendente) window._kmzPendente(false); }, (e) => { if(window._kmzRejeitada) window._kmzRejeitada(e); });
       res();
     }, 6000);
     p.then(() => { if(fim) return; fim = true; clearTimeout(t); res(); }, (e) => { if(fim) return; fim = true; clearTimeout(t); rej(e); });

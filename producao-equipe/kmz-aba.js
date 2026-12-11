@@ -248,6 +248,13 @@ function faixa(){
   b.style.display=t.length?'block':'none';
 }
 window._kmzPendente=function(on){ var tinha=PEND.dados; PEND.dados=!!on; faixa(); if(tinha && !on) msg('Alterações enviadas ✓'); };
+window._kmzRejeitada=function(e){
+  PEND.dados=false; faixa();
+  var b=$('kz-erro');
+  if(!b){ b=document.createElement('div'); b.id='kz-erro'; b.style.cssText='position:fixed;top:48px;left:50%;transform:translateX(-50%);z-index:99999;background:#b91c1c;color:#fff;padding:10px 16px;border-radius:14px;font:600 13px system-ui,sans-serif;box-shadow:0 2px 8px #0006;max-width:92vw;text-align:center;cursor:pointer'; b.onclick=function(){ b.style.display='none'; }; document.body.appendChild(b); }
+  b.textContent='❌ Uma alteração NÃO foi salva ('+((e&&(e.code||e.message))||'erro')+'). Abra a caixa e salve de novo; se repetir, saia e entre no app. (toque para fechar)';
+  b.style.display='block';
+};
 function contarFotos(){ fotoDb(function(db){ if(!db) return; var rq=db.transaction('f').objectStore('f').count(); rq.onsuccess=function(){ PEND.fotos=rq.result; faixa(); }; }); }
 function fotoReduzir(file){
   return new Promise(function(ok,err){
