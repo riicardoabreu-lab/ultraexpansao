@@ -111,7 +111,17 @@
       await _ack(Promise.all(w));
     },
     salvarEdits: (prov, obj) => _ack(setDoc(doc(_kmzCol(prov), 'edits'), obj)),
-    salvarEdit: (prov, chave, valor) => _ack(setDoc(doc(_kmzCol(prov), 'edits'), { [chave]: JSON.stringify(valor) }, { merge: true })),
+    // Cada gravação também vai para um LOG que nunca é sobrescrito (producao_equipe_provedores/{prov}/edits_log): se alguma edição
+    // for perdida ou sobrescrita por engano, o valor anterior continua lá e dá para restaurar.
+    salvarEdit: (prov, chave, valor) => {
+      let por = ''; try { por = (window.KmzAba && KmzAba._estado().cfg.foto.tecnico()) || ''; } catch(e) {}
+      const json = JSON.stringify(valor);
+      const logId = Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+      return _ack(Promise.all([
+        setDoc(doc(_kmzCol(prov), 'edits'), { [chave]: json }, { merge: true }),
+        setDoc(doc(fsDb, 'producao_equipe_provedores', prov, 'edits_log', logId), { k: chave, v: json, t: Date.now(), por }),
+      ]));
+    },
     salvar: async (prov, meta, partes) => {
       const col = _kmzCol(prov);
       const antigos = navigator.onLine ? await getDocs(col) : await getDocsFromCache(col);
