@@ -368,6 +368,13 @@ function editarTraco(l){
 }
 function chave(p){ return 'k'+String(p[2]).replace(/[-.]/g,function(c){return c==='-'?'m':'p';})+'_'+String(p[3]).replace(/[-.]/g,function(c){return c==='-'?'m':'p';}); }
 function kEd(p){ return p._nk||p._k||chave(p); }
+// Grava o registro COMPLETO da caixa (junta com o que já foi salvo). Antes só os campos editados eram gravados e o resto
+// (posição, marca de caixa nova, edições anteriores) era apagado - caixa nova sumia ao editar.
+function edGravar(k, v){
+  S.dados.ed=S.dados.ed||{};
+  var cheio=Object.assign({}, S.dados.ed[k]||{}, v);
+  return window._kmzApi.salvarEdit(S.prov, k, cheio).then(function(){ S.dados.ed[k]=cheio; });
+}
 function montarDados(carregado){
   var meta=carregado.meta, pts=[], lns=[];
   carregado.partes.sort(function(a,b){return a.id<b.id?-1:1;}).forEach(function(p){
@@ -787,8 +794,7 @@ function moverCaixa(p){
     var v={ lat:+m.lat.toFixed(6), lng:+m.lng.toFixed(6) }, k=kEd(p);
     if(p._nk) v=Object.assign({ novo:1, n:p[1], d:p[5], r:p[6], p:S.dados.pastas[p[4]], ic:p[7], cor:p[8] }, v);
     msg('Movendo caixa…');
-    window._kmzApi.salvarEdit(S.prov,k,v).then(function(){
-      S.dados.ed=S.dados.ed||{}; S.dados.ed[k]=Object.assign(S.dados.ed[k]||{},v);
+    edGravar(k,v).then(function(){
       p[2]=v.lat; p[3]=v.lng; redesenhar(); abrirCard(p); msg('Caixa movida.');
     }).catch(function(e){ msg('Erro ao mover: '+(e.message||e),true); abrirCard(p); });
   };
@@ -807,8 +813,8 @@ function editarCard(p){
     var v={ n:$('kz-et').value.trim(), d:descLimpa($('kz-edsc').value), r:$('kz-er').value.trim(), p:S.dados.pastas[+$('kz-ep').value] }; var ico=icoLer('ed'); v.ic=ico.ic; v.cor=ico.cor; var fotos=$('kz-fo')?$('kz-fo').files:[];
     if(!v.n){ msg('Informe o título.',true); return; }
     $('kz-sv').disabled=true; $('kz-sv').textContent='Salvando…';
-    S.dados.ed=S.dados.ed||{}; var kk=kEd(p); S.dados.ed[kk]=Object.assign(S.dados.ed[kk]||{},v);
-    window._kmzApi.salvarEdit(S.prov, kk, v).then(function(){
+    var kk=kEd(p);
+    edGravar(kk, v).then(function(){
       p[1]=v.n; p[5]=v.d; p[6]=v.r; p[7]=v.ic; p[8]=v.cor; var mudou=true; p[4]=+$('kz-ep').value;
       var m=S.marcadores.filter(function(x){return x._p===p;})[0]; if(m && m.getTooltip()){ m.unbindTooltip(); }
       if(mudou) redesenhar(); else rotular(); abrirCard(p); msg('Caixa atualizada.'); enviarFotos(fotos,p);
