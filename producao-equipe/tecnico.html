@@ -115,12 +115,25 @@
     // for perdida ou sobrescrita por engano, o valor anterior continua lá e dá para restaurar.
     salvarEdit: (prov, chave, valor) => {
       let por = ''; try { por = (window.KmzAba && KmzAba._estado().cfg.foto.tecnico()) || ''; } catch(e) {}
-      const json = JSON.stringify(valor);
       const logId = Date.now() + '_' + Math.random().toString(36).slice(2, 8);
-      const todos = Promise.all([
-        setDoc(doc(_kmzCol(prov), 'edits'), { [chave]: json }, { merge: true }),
-        setDoc(doc(fsDb, 'producao_equipe_provedores', prov, 'edits_log', logId), { k: chave, v: json, t: Date.now(), por }),
-      ]);
+      // O servidor se protege sozinho: o valor gravado é SEMPRE (o que já está salvo) + (o que veio agora), campo a campo.
+      // Assim, mesmo um celular com versão antiga do app (que manda só os campos editados) não apaga mais nada.
+      // Offline lê do cache do aparelho; se não conseguir ler em 2,5 s, grava só o que veio.
+      const lerAtual = async () => {
+        try {
+          const s = await Promise.race([getDoc(doc(_kmzCol(prov), 'edits')), new Promise((_, no) => setTimeout(() => no(new Error('t')), 2500))]);
+          const raw = s.exists() ? s.data()[chave] : null;
+          return raw ? JSON.parse(raw) : {};
+        } catch(e) { return {}; }
+      };
+      const todos = lerAtual().then(atual => {
+        const json = JSON.stringify(Object.assign({}, atual, valor));
+        return Promise.all([
+          setDoc(doc(_kmzCol(prov), 'edits'), { [chave]: json }, { merge: true }),
+          // LOG que nunca é sobrescrito: guarda o que o técnico enviou (v) e o valor final gravado (f).
+          setDoc(doc(fsDb, 'producao_equipe_provedores', prov, 'edits_log', logId), { k: chave, v: JSON.stringify(valor), f: json, t: Date.now(), por }),
+        ]);
+      });
       // Selo por caixa: só vira "salvo no servidor" quando o servidor confirma (offline fica "aguardando internet").
       todos.then(() => { if(window._kmzEdSync) window._kmzEdSync(chave, 'ok'); }, () => { if(window._kmzEdSync) window._kmzEdSync(chave, 'erro'); });
       return _ack(todos);
@@ -182,7 +195,7 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="leaflet-rotate.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-<script src="kmz-aba.js"></script>
+<script src="kmz-aba.js?v=3"></script>
 <script>if('serviceWorker' in navigator) window.addEventListener('load',function(){ navigator.serviceWorker.register('sw.js').catch(function(){}); });</script>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>

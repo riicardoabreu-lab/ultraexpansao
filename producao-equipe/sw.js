@@ -1,8 +1,8 @@
 // Service worker do MAPA COLETA / Produção: deixa a tela abrir sem internet (rede primeiro, cache como reserva).
 // Não mexe em Firestore, login nem no envio de fotos (ficam fora do cache).
-var C = 'prod-equipe-v1';
+var C = 'prod-equipe-v2';
 self.addEventListener('install', function(){ self.skipWaiting(); });
-self.addEventListener('activate', function(e){ e.waitUntil(self.clients.claim()); });
+self.addEventListener('activate', function(e){ e.waitUntil(caches.keys().then(function(ks){ return Promise.all(ks.filter(function(k){ return k!==C; }).map(function(k){ return caches.delete(k); })); }).then(function(){ return self.clients.claim(); })); });
 self.addEventListener('fetch', function(e){
   var r = e.request;
   if(r.method !== 'GET') return;
