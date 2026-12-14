@@ -1083,7 +1083,31 @@ function addDiasUteis(dataBase, n){
   return d;
 }
 
+// Confere o total: mostra os lançamentos que não entraram em nenhum provedor
+// (sem bairro/atividade ou com texto que não bate com nome nem apelido).
+function renderConferenciaProvedores(){
+  let el = document.getElementById('provedores-conferencia');
+  if(!el){ el = document.createElement('div'); el.id = 'provedores-conferencia'; document.getElementById('provedores-list').before(el); }
+  const contados = new Set();
+  let somaProv = 0;
+  Object.values(atribuirEntradasProvedores()).forEach(l=>l.forEach(e=>{ contados.add(e.data+'|'+e.equipe); somaProv += e.valor; }));
+  const fora = [];
+  Object.keys(DIAS).sort().reverse().forEach(k=>Object.entries((DIAS[k]&&DIAS[k].equipes)||{}).forEach(([t,e])=>{
+    const v = valorNumerico(e);
+    if(v && !contados.has(k+'|'+t)) fora.push({ data:k, equipe:t, valor:v, bairro:e.bairro||'(sem bairro/atividade)' });
+  }));
+  const somaFora = fora.reduce((s,e)=>s+e.valor, 0);
+  const n = x=>x.toLocaleString('pt-BR');
+  el.innerHTML = `<div class="card">
+    <div class="ct">Conferência do total</div>
+    <div>Nos provedores: <b>${n(somaProv)}</b> · Fora dos provedores: <b>${n(somaFora)}</b> · Total geral: <b>${n(somaProv+somaFora)}</b></div>
+    ${fora.length ? `<div class="tw" style="margin-top:10px"><table><thead><tr><th>Data</th><th>Equipe</th><th>Caixas</th><th>Bairro/atividade</th></tr></thead><tbody>${fora.map(e=>
+      `<tr><td>${e.data.split('-').reverse().join('/')}</td><td>${escH(e.equipe)}</td><td>${n(e.valor)}</td><td>${escH(e.bairro)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+  </div>`;
+}
+
 function renderProvedores(){
+  renderConferenciaProvedores();
   const nomes = Object.keys(PROVEDORES).sort();
   document.getElementById('provedores-vazio').style.display = nomes.length ? 'none' : 'block';
   document.getElementById('provedores-list').innerHTML = nomes.map(nome=>{
