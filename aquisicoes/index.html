@@ -367,13 +367,15 @@
   /* Tabela de propostas: muitas colunas — larguras fixas e proporcionais
      (em vez de deixar o navegador calcular pelo conteúdo) pra cada coluna
      ficar do mesmo tamanho em toda linha, números e cabeçalhos alinhados
-     de ponta a ponta. Rola horizontal (.table-scroll) em telas estreitas
-     em vez de espremer as colunas. */
-  #tbl-propostas{ table-layout:fixed; width:100%; }
-  #tbl-propostas th, #tbl-propostas td{ padding:5px 3px; overflow:hidden; text-overflow:ellipsis; }
-  #tbl-propostas th{ font-size:9px; }
-  #tbl-propostas td.computed{ font-size:11px; }
-  #tbl-propostas input, #tbl-propostas select{ font-size:10.5px; padding:5px 4px; min-width:0; width:100%; }
+     de ponta a ponta. min-width bem maior que o genérico `table{min-width}`
+     de cima pra garantir espaço de verdade pra valor em R$ (senão o
+     text-overflow:ellipsis cortava número no meio) -- Rola horizontal
+     (.table-scroll) em telas estreitas em vez de espremer as colunas. */
+  #tbl-propostas{ table-layout:fixed; width:100%; min-width:1760px; }
+  #tbl-propostas th, #tbl-propostas td{ padding:6px 5px; overflow:hidden; text-overflow:ellipsis; }
+  #tbl-propostas th{ font-size:10px; white-space:normal; line-height:1.25; vertical-align:bottom; }
+  #tbl-propostas td.computed{ font-size:12px; }
+  #tbl-propostas input, #tbl-propostas select{ font-size:11.5px; padding:5px 4px; min-width:0; width:100%; }
   #tbl-propostas th:nth-child(1), #tbl-propostas td:nth-child(1){ width:9%; }
   #tbl-propostas th:nth-child(2), #tbl-propostas td:nth-child(2){ width:6%; }
   #tbl-propostas th:nth-child(3), #tbl-propostas td:nth-child(3){ width:4%; }
