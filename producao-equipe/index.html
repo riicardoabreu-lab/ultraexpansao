@@ -385,6 +385,11 @@ tr:hover td{background:rgba(255,255,255,.018)}
         </div>
       </div>
 
+      <div class="mrow" id="linha-meta" style="display:none">
+        <div class="mc"><div class="ml">Total de caixas existentes</div><div class="mv" id="kpi-existentes">—</div><div class="mu2" id="kpi-existentes-sub">soma dos provedores</div></div>
+        <div class="mc gn"><div class="ml">% já feito</div><div class="mv" id="kpi-pct">—</div><div class="mu2" id="kpi-pct-sub">—</div></div>
+      </div>
+
       <div class="mrow">
         <div class="mc bl"><div class="ml" id="kpi-total-titulo">Produção do mês</div><div class="mv" id="kpi-total">0</div><div class="mu2">soma de todas as equipes</div></div>
         <div class="mc"><div class="ml">Média diária</div><div class="mv" id="kpi-media">0</div><div class="mu2">nos dias trabalhados</div></div>
@@ -636,6 +641,7 @@ window._aplicarDias = (dias) => {
 window._aplicarProvedores = (provedores) => {
   PROVEDORES = provedores;
   const ativo = document.querySelector('.panel.on')?.id.replace('panel-','');
+  if(ativo==='painel') renderPainel();
   if(ativo==='provedores') renderProvedores();
   if(ativo==='kmz' && window.KmzAba) KmzAba.abrir();
 };
@@ -730,6 +736,23 @@ function renderPainel(){
   TP.forEach(t=>{ if(porTime[t].total > melhorTotal){ melhorTotal = porTime[t].total; melhorNome = t; } });
   document.getElementById('kpi-melhor').textContent = melhorTotal>0 ? melhorNome : '—';
   document.getElementById('kpi-melhor-sub').textContent = melhorTotal>0 ? `${melhorTotal.toLocaleString('pt-BR')} ${verTudo?'no total':'no mês'}` : 'sem dados';
+
+  // meta: caixas existentes (soma dos provedores) x coletado neles - só na visão "Tudo"
+  document.getElementById('linha-meta').style.display = verTudo ? '' : 'none';
+  if(verTudo){
+    const porProv = atribuirEntradasProvedores();
+    let existentes = 0, feito = 0;
+    Object.keys(PROVEDORES).forEach(nome=>{
+      const meta = Number(PROVEDORES[nome].totalCaixas) || 0;
+      if(!meta) return;
+      existentes += meta;
+      feito += (porProv[nome]||[]).reduce((s,e)=>s+e.valor, 0);
+    });
+    const n = x=>x.toLocaleString('pt-BR');
+    document.getElementById('kpi-existentes').textContent = existentes ? n(existentes) : '—';
+    document.getElementById('kpi-pct').textContent = existentes ? (feito/existentes*100).toLocaleString('pt-BR',{maximumFractionDigits:1})+'%' : '—';
+    document.getElementById('kpi-pct-sub').textContent = existentes ? `${n(feito)} de ${n(existentes)} · faltam ${n(Math.max(existentes-feito,0))}` : 'sem metas cadastradas';
+  }
 
   // gráfico
   const ctx = document.getElementById('chart-diario').getContext('2d');
