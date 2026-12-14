@@ -199,6 +199,7 @@
 <script>if('serviceWorker' in navigator) window.addEventListener('load',function(){ navigator.serviceWorker.register('sw.js').catch(function(){}); });</script>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script src="tema.js?v=1"></script>
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 :root{
@@ -249,7 +250,7 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--tx);min-hei
 <!-- LOGIN -->
 <div id="tela-senha" class="wrap">
   <div class="card">
-    <div class="topo"><div><h1>🚀 Lançamento diário</h1><div class="sub">Produção da Equipe · Infolink</div></div></div>
+    <div class="topo"><div><h1>🚀 Lançamento diário</h1><div class="sub">Produção da Equipe · Infolink</div></div><button type="button" class="btn btn-tema">☀️ Claro</button></div>
     <p id="login-carregando" class="sub" style="margin:18px 0 6px">Carregando…</p>
     <div id="login-campos" style="display:none">
     <div class="fl" id="fl-nome" style="display:none"><label>Meu nome</label><select id="in-nome"></select></div>
@@ -264,7 +265,8 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--tx);min-hei
 <div id="tela-form" class="wrap" style="display:none;max-width:920px">
   <div class="topo">
     <div><h1>🚀 Produção da Equipe</h1><div class="sub">Infolink · Expansão <span id="quem" style="margin-left:6px;color:var(--tx);font-weight:600"></span></div></div>
-    <div style="display:flex;gap:8px"><button class="btn" id="btn-atualizar" title="Atualizar a página">🔄 Atualizar</button>
+    <div style="display:flex;gap:8px"><button type="button" class="btn btn-tema">☀️ Claro</button>
+    <button class="btn" id="btn-atualizar" title="Atualizar a página">🔄 Atualizar</button>
     <button class="btn" id="btn-sair">Sair</button></div>
   </div>
 
