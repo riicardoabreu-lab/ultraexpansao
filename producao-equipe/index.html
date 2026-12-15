@@ -621,6 +621,9 @@ document.querySelectorAll('.ni, .bni').forEach(b=>b.addEventListener('click', ()
     document.title = 'Mapa Coleta · Infolink';
     const t = document.querySelector('.sb-title'); if(t) t.textContent = '🗺️ MAPA COLETA';
     document.querySelectorAll('.nav, .bnav').forEach(el=>{ el.style.display='none'; });
+    // MAPA COLETA: sem barra lateral, mapa ocupa a largura toda
+    const sb = document.querySelector('.sidebar'); if(sb) sb.style.display='none';
+    const sh = document.querySelector('.shell'); if(sh) sh.style.gridTemplateColumns='1fr';
     mostrarPanel('kmz');
   } else {
     document.querySelectorAll('[data-panel="kmz"]').forEach(el=>{ el.style.display='none'; });
