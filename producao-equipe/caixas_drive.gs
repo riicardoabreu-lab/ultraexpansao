@@ -66,6 +66,53 @@ function linkMapa_(lat, lng) {
   return 'https://www.google.com/maps?q=' + String(lat).replace(',', '.') + ',' + String(lng).replace(',', '.');
 }
 
+
+// ---------- NUVEM DA EMPRESA (Nextcloud) ----------
+// Configurar em Configuracoes do projeto > Propriedades do script:
+//   NC_URL  = https://storage.infolinktelecom.com
+//   NC_USER = usuario do Nextcloud
+//   NC_PASS = SENHA DE APLICATIVO (Nextcloud > Configuracoes > Seguranca > Criar nova senha de aplicativo)
+//   NC_RAIZ = PASTA PRINCIPAL EXPANSAO   (opcional; e o padrao)
+// Sem NC_USER/NC_PASS o script continua salvando no Google Drive, como antes.
+function nc_() {
+  var p = props_(), user = p.getProperty('NC_USER'), pass = p.getProperty('NC_PASS');
+  if (!user || !pass) return null;
+  return {
+    url: (p.getProperty('NC_URL') || 'https://storage.infolinktelecom.com').replace(/\/+$/, ''),
+    user: user,
+    raiz: p.getProperty('NC_RAIZ') || 'PASTA PRINCIPAL EXPANSAO',
+    auth: 'Basic ' + Utilities.base64Encode(user + ':' + pass)
+  };
+}
+function ncUrl_(nc, segs) {
+  return nc.url + '/remote.php/dav/files/' + encodeURIComponent(nc.user) + '/' +
+         segs.map(encodeURIComponent).join('/');
+}
+function ncReq_(nc, metodo, segs, blob, override) {
+  var h = { Authorization: nc.auth };
+  if (override) h['X-HTTP-Method-Override'] = override; // UrlFetchApp nao tem MKCOL
+  var o = { method: metodo, headers: h, muteHttpExceptions: true };
+  if (blob) { o.payload = blob.getBytes(); o.contentType = 'image/jpeg'; }
+  return UrlFetchApp.fetch(ncUrl_(nc, segs), o).getResponseCode();
+}
+function ncPasta_(nc, nome) { // garante raiz/nome; 201 criada, 405 ja existe
+  [[nc.raiz], [nc.raiz, nome]].forEach(function (segs) {
+    var c = ncReq_(nc, 'post', segs, null, 'MKCOL');
+    if (c !== 201 && c !== 405) throw new Error('Nextcloud: nao consegui criar pasta (' + c + ')');
+  });
+}
+function ncExiste_(nc, segs) { return ncReq_(nc, 'head', segs) === 200; }
+// Pasta por provedor/projeto. Sem projeto = IP2 Fortaleza (como a pasta raiz antiga do Drive).
+function ncNomePasta_(projeto) {
+  var pj = String(projeto || '').trim();
+  if (!pj) return 'Fotos IP2 Fortaleza';
+  if (/connect/i.test(pj)) return 'Fotos Connect';
+  return 'Fotos ' + pj.replace(/[\\\/:*?"<>|\r\n]+/g, ' ').trim().substring(0, 60);
+}
+function ncLinkPasta_(nc, nome) {
+  return nc.url + '/index.php/apps/files/?dir=' + encodeURIComponent('/' + nc.raiz + '/' + nome);
+}
+
 function saida_(o) {
   return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
 }
@@ -74,7 +121,8 @@ function doGet(e) {
   var sh = planilha_();
   completarLinks_(sh);
   var n = Math.max(sh.getLastRow() - 1, 0);
-  return saida_({ ok: true, caixas: n, pasta: pasta_().getUrl(), planilha: sh.getParent().getUrl() });
+  var nc = nc_();
+  return saida_({ ok: true, caixas: n, destino: nc ? 'nextcloud' : 'drive', pasta: nc ? ncLinkPasta_(nc, '') : pasta_().getUrl(), planilha: sh.getParent().getUrl() });
 }
 
 function doPost(e) {
@@ -113,20 +161,37 @@ function doPost(e) {
       p.setProperty('PROX', String(num + 1));
     }
 
-    var pasta = pastaProjeto_(d.projeto), links = [], fotos = d.fotos || [];
-    var porProjeto = pasta.getId() !== pasta_().getId();
+    var links = [], fotos = d.fotos || [], nc = nc_();
+    var pjTxt = String(d.projeto || '').trim();
+    var porProjeto = nc ? !!(pjTxt && !(/ip2/i.test(pjTxt) && !/connect/i.test(pjTxt))) : (pastaProjeto_(d.projeto).getId() !== pasta_().getId());
     // nome do arquivo = o que o tecnico digitou em Observacao (sem caracteres proibidos); sem texto, usa o numero
     var base = String(d.obs || '').replace(/[\\\/:*?"<>|\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().substring(0, 80) || String(num);
     // projeto com pasta propria (Connect...): arquivo = numero da caixa (26500.jpg, 26500 (2).jpg),
     // igual as fotos extraidas do KMZ; se ja existe, continua a sequencia (2), (3)...
     if (porProjeto && /^\d{5,12}$/.test(String(num))) base = String(num);
     var seq = 0;
-    for (var k = 0; k < fotos.length && k < 3; k++) {
-      var nome;
-      do { seq++; nome = base + (seq === 1 ? '' : ' (' + seq + ')') + '.jpg'; }
-      while (porProjeto && pasta.getFilesByName(nome).hasNext());
-      var blob = Utilities.newBlob(Utilities.base64Decode(fotos[k]), 'image/jpeg', nome);
-      links.push(pasta.createFile(blob).getUrl());
+    if (nc) {
+      // Nextcloud: raiz / Fotos <provedor> / arquivo.jpg  (PUT sobrescreve, entao sempre checa se o nome ja existe)
+      var nomePasta = ncNomePasta_(d.projeto);
+      ncPasta_(nc, nomePasta);
+      for (var k = 0; k < fotos.length && k < 3; k++) {
+        var nome;
+        do { seq++; nome = base + (seq === 1 ? '' : ' (' + seq + ')') + '.jpg'; }
+        while (ncExiste_(nc, [nc.raiz, nomePasta, nome]));
+        var blobNc = Utilities.newBlob(Utilities.base64Decode(fotos[k]), 'image/jpeg', nome);
+        var c = ncReq_(nc, 'put', [nc.raiz, nomePasta, nome], blobNc);
+        if (c !== 201 && c !== 204) throw new Error('Nextcloud: falha ao enviar foto (' + c + ')');
+        links.push(ncLinkPasta_(nc, nomePasta) + '&openfile=' + encodeURIComponent(nome));
+      }
+    } else {
+      var pasta = pastaProjeto_(d.projeto);
+      for (var k2 = 0; k2 < fotos.length && k2 < 3; k2++) {
+        var nome2;
+        do { seq++; nome2 = base + (seq === 1 ? '' : ' (' + seq + ')') + '.jpg'; }
+        while (porProjeto && pasta.getFilesByName(nome2).hasNext());
+        var blob = Utilities.newBlob(Utilities.base64Decode(fotos[k2]), 'image/jpeg', nome2);
+        links.push(pasta.createFile(blob).getUrl());
+      }
     }
     sh.appendRow([num, new Date(), d.tecnico || '', d.tipo || '', d.lat || '', d.lng || '',
                   d.obs || '', links.length, links.join('\n'), d.id,
