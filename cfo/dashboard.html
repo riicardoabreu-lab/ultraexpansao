@@ -295,6 +295,8 @@
       <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-bottom:14px;">
         <select id="kmzCitySelect" style="min-width:240px;"></select>
         <span id="kmzStatus" style="color:var(--muted);font-size:12.5px;"></span>
+        <button type="button" id="kmzExportBtn" style="margin-left:auto;background:var(--panel2);border:1px solid var(--border);color:var(--text);padding:8px 16px;border-radius:8px;cursor:pointer;font-size:12.5px;font-weight:600;">⬇ Exportar KMZ (seleção atual)</button>
+        <span id="kmzExportStatus" style="color:var(--muted);font-size:12px;"></span>
       </div>
       <div id="kmzBody" style="display:grid;grid-template-columns:270px 1fr;gap:14px;">
         <div>
@@ -1310,6 +1312,94 @@ function applyKmzVisibility(){
     else if(!shouldShow && isShown) kmzMapInst.removeLayer(marker);
   });
 }
+
+function xmlEsc(s){
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// CSS '#RRGGBB' (como fica depois de kmlColorToCss) -> cor KML 'aabbggrr'.
+// O alfa original se perde na conversão de ida (kmlColorToCss descarta os
+// 2 primeiros chars) -- assume opaco (ff) na volta, que é o caso normal.
+function cssColorToKml(css){
+  const m = /^#?([0-9a-fA-F]{6})$/.exec(css||'');
+  if(!m) return 'ff00d4c8';
+  const hex = m[1];
+  return 'ff' + hex.slice(4,6) + hex.slice(2,4) + hex.slice(0,2);
+}
+
+// Exporta só os pontos VISÍVEIS no momento (interseção dos checkboxes de
+// bairro e de provedor, a mesma lógica de applyKmzVisibility) como um
+// .kmz novo -- Folder por bairro > Folder por provedor > Placemark por
+// ponto, com a cor de cada provedor preservada. Serve tanto pra levar um
+// recorte (ex.: só um provedor, ou só um bairro) pra outro programa,
+// quanto pra conferir/entregar pro próprio provedor o que foi coletado
+// dele em campo.
+async function exportSelectedKmz(){
+  const statusEl = document.getElementById('kmzExportStatus');
+  const visiveis = kmzAllMarkers.filter(m => kmzCheckedBairros.has(m.bairro) && kmzCheckedProviders.has(m.provider));
+  if(!visiveis.length){
+    statusEl.textContent = 'Nenhum ponto selecionado pra exportar.';
+    setTimeout(()=>{ statusEl.textContent=''; }, 4000);
+    return;
+  }
+  statusEl.textContent = `Gerando KMZ (${visiveis.length.toLocaleString('pt-BR')} pontos)...`;
+  await new Promise(r=>setTimeout(r, 0)); // deixa o status acima pintar antes do trabalho pesado
+
+  // Agrupa bairro -> provedor -> lista de pontos, preservando a mesma
+  // hierarquia de pastas que o KMZ original usa.
+  const porBairro = new Map();
+  for(const m of visiveis){
+    if(!porBairro.has(m.bairro)) porBairro.set(m.bairro, new Map());
+    const porProvedor = porBairro.get(m.bairro);
+    if(!porProvedor.has(m.provider)) porProvedor.set(m.provider, []);
+    porProvedor.get(m.provider).push(m.marker.getLatLng());
+  }
+
+  const bairroFoldersKml = [...porBairro.keys()].sort().map(bairro=>{
+    const porProvedor = porBairro.get(bairro);
+    const providerFoldersKml = [...porProvedor.keys()].sort().map(provider=>{
+      const cor = cssColorToKml(kmzProviderColor[provider]);
+      const placemarksKml = porProvedor.get(provider).map(ll=>`      <Placemark>
+        <name>${xmlEsc(provider)}</name>
+        <Style><IconStyle><color>${cor}</color><scale>0.8</scale><Icon><href>http://maps.google.com/mapfiles/kml/shapes/placemark_circle.png</href></Icon></IconStyle></Style>
+        <Point><coordinates>${ll.lng},${ll.lat},0</coordinates></Point>
+      </Placemark>`).join('\n');
+      return `    <Folder>
+      <name>${xmlEsc(provider)} (${porProvedor.get(provider).length})</name>
+${placemarksKml}
+    </Folder>`;
+    }).join('\n');
+    return `  <Folder>
+    <name>${xmlEsc(bairro)}</name>
+${providerFoldersKml}
+  </Folder>`;
+  }).join('\n');
+
+  const kml = `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+<Document>
+  <name>Export_KMZ</name>
+${bairroFoldersKml}
+</Document>
+</kml>`;
+
+  const zip = new JSZip();
+  zip.file('doc.kml', kml);
+  const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+
+  const ts = new Date().toISOString().replace(/[-:]/g,'').replace(/\..+/,'').replace('T','_');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `Export_KMZ_${ts}.kmz`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 4000);
+
+  statusEl.textContent = `✓ ${visiveis.length.toLocaleString('pt-BR')} pontos exportados!`;
+  setTimeout(()=>{ statusEl.textContent=''; }, 5000);
+}
+document.getElementById('kmzExportBtn').addEventListener('click', exportSelectedKmz);
 
 function providersInBairro(bairro){
   const set = new Set();
