@@ -17,7 +17,7 @@ ol{margin:0;padding-left:20px;display:grid;gap:5px}
 <div class="k" id="kpi"></div>
 <section><h2>Mapa da rede</h2><div class="bar noprint"><button id="bsat">Satélite</button><button id="besq">Esquema</button><span id="leg"></span><span id="note"></span></div><div id="map" hidden></div><svg id="svg"></svg></section>
 <section><h2>Resumo por frente</h2><div class="tw"><table id="fr"></table></div></section>
-<section><h2>Materiais, equipamentos e mão de obra</h2><div class="bar noprint"><label><input type="checkbox" id="mo" checked> Incluir mão de obra</label><button id="rst">Restaurar padrão</button><button onclick="window.print()">Imprimir / PDF</button><span>Laranja = preço estimado</span></div><div class="tw"><table id="bom"></table></div></section>
+<section><h2>Materiais, equipamentos e mão de obra</h2><div class="bar noprint"><label><input type="checkbox" id="mo" checked> Incluir mão de obra</label><button id="rst">Restaurar padrão</button><button onclick="window.print()">Imprimir / PDF</button><span>Laranja = preço estimado</span><span id="rmInfo"></span></div><div class="tw"><table id="bom"></table></div></section>
 <section><h2>Premissas</h2><div class="bar" id="pr"></div></section>
 <section><h2>Detalhamento por rota</h2><div class="tw"><table id="rt"></table></div><p class="sub">Custo direto: sem CPD, mobilização, contingência e BDI.</p></section>
 <section><h2>Pendências e observações</h2><ol id="pend"></ol></section>
@@ -28,8 +28,8 @@ const D={"rows":[{"sec":"Backbone","rota":"Backbone","cx":0,"ceo":14,"m12":10303
 const $=i=>document.getElementById(i),COLS=['Backbone','Setor 01','Setor 02','Setor 03','CPD'],KEY='ftth_baturite_v1';
 const brl=v=>v.toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:0}),nf=v=>Math.round(v).toLocaleString('pt-BR');
 const esc=s=>String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-let st;const def=()=>({P:{...D.P},price:Object.fromEntries(D.I.map(i=>[i[0],i[4]])),on:{},mo:true,custom:[]});
-st=def();try{const s=JSON.parse(localStorage.getItem(KEY));if(s)st={...st,...s}}catch(e){}if(!Array.isArray(st.custom))st.custom=[];
+let st;const def=()=>({P:{...D.P},price:Object.fromEntries(D.I.map(i=>[i[0],i[4]])),on:{},mo:true,custom:[],removed:[],over:{}});
+st=def();try{const s=JSON.parse(localStorage.getItem(KEY));if(s)st={...st,...s}}catch(e){}if(!Array.isArray(st.custom))st.custom=[];if(!Array.isArray(st.removed))st.removed=[];if(!st.over||typeof st.over!=='object')st.over={};
 function rota(r){const P=st.P,k=1+P.res/100,a=Math.round(r.m12*k),b=Math.round(r.m24*k),c=Math.round(r.m36*k),L=a+b+c,cx=r.cx,ceo=r.ceo,f=cx*P.fcx+ceo*P.fceo;
  return{c12:a,c24:b,c36:c,cx,s8:cx+(cx>0?1:0),s12:cx>8?Math.ceil(cx/2):0,ceo,alca:Math.ceil(L/P.vao),prot:f,m_lanc:L,m_cx:cx,m_ceo:ceo,m_fus:f,m_otdr:1,L}}
 function qty(){const Q=Object.fromEntries(D.I.map(i=>[i[0],[0,0,0,0,0]]));
@@ -44,10 +44,13 @@ function render(){
   hh+=`<tr class="${o?'':'off'}"><td><input type="text" placeholder="Nome do item" id="cn_${c.id}" data-cf="nome" data-ci="${c.id}" value="${esc(c.nome)}"></td><td><input type="text" id="cu_${c.id}" data-cf="un" data-ci="${c.id}" value="${esc(c.un)}" style="width:50px;text-align:center"></td><td><input type="number" min="0" step="any" id="cq_${c.id}" data-cf="qtd" data-ci="${c.id}" value="${c.qtd}" style="width:70px"></td><td><input type="number" min="0" step="any" id="cp_${c.id}" data-cf="preco" data-ci="${c.id}" value="${c.preco}"></td><td>${brl(v)}</td><td><input type="checkbox" id="co_${c.id}" data-cf="on" data-ci="${c.id}" ${c.on?'checked':''}> <button type="button" class="noprint" data-crm="${c.id}" title="Remover item">×</button></td></tr>`});
   hh+=`<tr class="noprint"><td colspan="6"><button type="button" data-add="${gr}">+ Adicionar item em ${gr==='CPD'?'Equipamentos do CPD':gr}</button></td></tr>`;return hh}
  let h='<tr><th>Item</th><th>Un.</th><th>Qtd</th><th>Preço unit. (R$)</th><th>Total</th><th>Incluir</th></tr>',g='';
- D.I.forEach(([k,nm,un,gr,,cot])=>{const q=Q[k].reduce((a,b)=>a+b,0),p=st.price[k],o=on(k,gr);if(o)Q[k].forEach((x,j)=>G[gr][j]+=x*p);
+ D.I.forEach(([k,nm0,un0,gr,,cot])=>{if(st.removed.includes(k))return;
+  const ov=st.over[k]||{},nm=ov.nome||nm0,un=ov.un||un0;
+  const q=Q[k].reduce((a,b)=>a+b,0),p=st.price[k],o=on(k,gr);if(o)Q[k].forEach((x,j)=>G[gr][j]+=x*p);
   if(gr!==g){if(g)h+=extras(g);g=gr;h+=`<tr><th colspan="6">${gr==='CPD'?'Equipamentos do CPD':gr}</th></tr>`}
-  h+=`<tr class="${o?'':'off'}"><td>${nm}</td><td>${un}</td><td>${nf(q)}</td><td class="${cot?'':'est'}"><input type="number" min="0" step="any" id="p_${k}" data-p="${k}" value="${p}"></td><td>${brl(o?q*p:0)}</td><td><input type="checkbox" id="o_${k}" data-o="${k}" ${st.on[k]!==false?'checked':''} aria-label="incluir ${nm}"></td></tr>`});
+  h+=`<tr class="${o?'':'off'}"><td><input type="text" id="fn_${k}" data-ff="nome" data-fk="${k}" value="${esc(nm)}"></td><td><input type="text" id="fu_${k}" data-ff="un" data-fk="${k}" value="${esc(un)}" style="width:50px;text-align:center"></td><td>${nf(q)}</td><td class="${cot?'':'est'}"><input type="number" min="0" step="any" id="p_${k}" data-p="${k}" value="${p}"></td><td>${brl(o?q*p:0)}</td><td><input type="checkbox" id="o_${k}" data-o="${k}" ${st.on[k]!==false?'checked':''} aria-label="incluir ${nm}"> <button type="button" class="noprint" data-rm="${k}" title="Remover item">×</button></td></tr>`});
  h+=extras(g);
+ $('rmInfo').innerHTML=st.removed.length?`${st.removed.length} item(ns) removido(s) · <button type="button" data-undo-rm="1">desfazer</button>`:'';
  const sm=a=>a.reduce((x,y)=>x+y,0),sub=sm(G.Material)+sm(G.CPD)+sm(G['Mão de obra']),tot=sub*fac;
  h+=`<tr class="tot"><td>Subtotal</td><td></td><td></td><td></td><td>${brl(sub)}</td><td></td></tr><tr><td>Contingência ${st.P.cont}% + BDI ${st.P.bdi}%</td><td></td><td></td><td></td><td>${brl(tot-sub)}</td><td></td></tr><tr class="tot"><td>TOTAL GERAL</td><td></td><td></td><td></td><td>${brl(tot)}</td><td></td></tr>`;
  const a=document.activeElement&&document.activeElement.id;$('bom').innerHTML=h;
@@ -62,10 +65,13 @@ function render(){
 function prem(){$('pr').innerHTML=D.PL.map(([k,l])=>`<label>${l} <input type="number" min="${k==='vao'?1:0}" step="any" data-v="${k}" value="${st.P[k]}"></label>`).join('');$('mo').checked=st.mo}
 document.addEventListener('change',e=>{const t=e.target,d=t.dataset,v=Math.max(0,parseFloat(t.value)||0);
  if(d.ci){const c=st.custom.find(x=>x.id===d.ci);if(!c)return;if(d.cf==='nome'||d.cf==='un')c[d.cf]=t.value;else if(d.cf==='qtd'||d.cf==='preco')c[d.cf]=v;else if(d.cf==='on')c.on=t.checked;render();return}
+ if(d.fk){st.over[d.fk]=st.over[d.fk]||{};if(d.ff==='nome'||d.ff==='un')st.over[d.fk][d.ff]=t.value;render();return}
  if(d.p)st.price[d.p]=v;else if(d.o)st.on[d.o]=t.checked;else if(d.v)st.P[d.v]=d.v==='vao'?(v||40):v;else if(t.id==='mo')st.mo=t.checked;else return;render()});
 document.addEventListener('click',e=>{const d=e.target.dataset;
  if(d.add){const id='c'+Date.now()+Math.random().toString(36).slice(2,6);st.custom.push({id,nome:'',un:'un',grupo:d.add,qtd:1,preco:0,on:true});render();const el=$('cn_'+id);if(el)el.focus()}
- else if(d.crm){st.custom=st.custom.filter(c=>c.id!==d.crm);render()}});
+ else if(d.crm){st.custom=st.custom.filter(c=>c.id!==d.crm);render()}
+ else if(d.rm){if(!st.removed.includes(d.rm))st.removed=[...st.removed,d.rm];render()}
+ else if(d.undoRm){st.removed=[];render()}});
 $('rst').onclick=()=>{st=def();prem();render()};
 $('pend').innerHTML=D.pend.map(p=>`<li>${p}</li>`).join('');
 const SC={Backbone:'--s0','Setor 01':'--s1','Setor 02':'--s2','Setor 03':'--s3'};
