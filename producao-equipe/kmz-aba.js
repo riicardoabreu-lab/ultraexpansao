@@ -255,6 +255,59 @@ function enviarFotos(files, p){
 }
 function medir(c){ var t=0; for(var i=1;i<c.length;i++){ t+=L.latLng(c[i-1][0],c[i-1][1]).distanceTo(L.latLng(c[i][0],c[i][1])); } return t; }
 function fmtM(m){ return Math.round(m).toLocaleString('pt-BR')+' m'; }
+var TIPOS_CABO=['12FO','24FO','36FO','06FO','DROP'];
+function tipoCabo(nome){
+  var s=(nome||'').toUpperCase();
+  if(/DROP/.test(s)) return 'DROP';
+  var m=/(\d{1,3})\s*-?\s*FO\b/.exec(s) || /\bFO\s*-?\s*(\d{1,3})/.exec(s);
+  if(!m) return null;
+  var n=parseInt(m[1],10);
+  if(n===12) return '12FO'; if(n===24) return '24FO'; if(n===36) return '36FO'; if(n===6) return '06FO';
+  return null;
+}
+function pastaParaTipo(tipo){
+  var d=S.dados, i, ultimo;
+  for(i=0;i<d.pastas.length;i++){
+    ultimo=d.pastas[i].split('/').pop().toUpperCase();
+    if(ultimo===tipo && /CABO/i.test(d.pastas[i])) return i;
+  }
+  for(i=0;i<d.pastas.length;i++){
+    ultimo=d.pastas[i].split('/').pop().toUpperCase();
+    if(ultimo===tipo) return i;
+  }
+  var baseIdx=-1;
+  for(i=0;i<d.pastas.length;i++) if(/(^|\/)CABOS$/i.test(d.pastas[i])){ baseIdx=i; break; }
+  var novo=(baseIdx>=0?d.pastas[baseIdx]:'CABOS')+'/'+tipo;
+  if(d.pastas.indexOf(novo)<0) d.pastas.push(novo);
+  return d.pastas.indexOf(novo);
+}
+function reorganizarCabos(){
+  if(!S.prov){ msg('Escolha o projeto primeiro.',true); return; }
+  if(!S.dados || !S.dados.lns.length){ msg('Este projeto não tem cabos.',true); return; }
+  var contagem={}, naoId=0;
+  S.dados.lns.forEach(function(l){
+    var tipo=tipoCabo(l[1]);
+    if(!tipo){ naoId++; return; }
+    contagem[tipo]=(contagem[tipo]||0)+1;
+  });
+  var tipos=TIPOS_CABO.filter(function(t){ return contagem[t]; });
+  if(!tipos.length){ msg('Nenhum cabo com nome reconhecível (12FO/24FO/36FO/06FO/DROP).',true); return; }
+  var resumo=tipos.map(function(t){ return t+': '+contagem[t]+' cabo(s)'; }).join('\n');
+  if(!confirm('Mover cada cabo pra pasta do tipo dele, pelo nome:\n\n'+resumo+
+    (naoId?'\n\nNão identificado (nome sem padrão 12FO/24FO/36FO/06FO/DROP): '+naoId+' — esses ficam onde estão.':'')+
+    '\n\nConfirma?')) return;
+  var destino={};
+  tipos.forEach(function(t){ destino[t]=pastaParaTipo(t); });
+  var movidos=0;
+  S.dados.lns.forEach(function(l){
+    var tipo=tipoCabo(l[1]);
+    if(tipo && destino[tipo]!=null && l[0]!==destino[tipo]){ l[0]=destino[tipo]; movidos++; }
+  });
+  if(!movidos){ msg('Os cabos reconhecidos já estavam na pasta certa.'); return; }
+  redesenhar(); msg('Movendo '+movidos+' cabo(s)…');
+  gravarLinhas().then(function(){ msg(movidos+' cabo(s) reorganizado(s) por tipo.'); })
+    .catch(function(e){ msg('Erro ao salvar: '+(e.message||e),true); });
+}
 function gravarLinhas(){
   var d=S.dados, ls=partir('l', d.lns), m=metaAtual();
   m.partes=((d.meta&&d.meta.partes)||[]).filter(function(id){ return id.charAt(0)==='p'; }).concat(ls.map(function(x){ return x.id; }));
@@ -349,6 +402,7 @@ function montar(){
    '<div class="kz-gear"><button class="kz-btn" id="kz-gear" title="Mais opções">⚙️</button>'+
    '<div class="kz-gmenu" id="kz-gmenu" style="display:none">'+
    '<button id="kz-xk">⬇️ Exportar KMZ</button><button id="kz-xl">⬇️ Exportar KML</button>'+
+   '<button id="kz-reorg">🔀 Reorganizar cabos por tipo</button>'+
    '<button id="kz-del">🗑️ Apagar KMZ do projeto</button><button id="kz-delp">🗑️ Apagar projeto</button>'+
    '<button id="kz-lix">♻️ Lixeira (recuperar)</button></div></div>'+
    '<div id="kz-status"></div></div>'+
@@ -373,6 +427,7 @@ function montar(){
   $('kz-gear').onclick=function(ev){ ev.stopPropagation(); var m=$('kz-gmenu'); m.style.display=m.style.display==='none'?'block':'none'; };
   document.addEventListener('click',function(ev){ var m=$('kz-gmenu'); if(m && !ev.target.closest('.kz-gear')) m.style.display='none'; });
   $('kz-gmenu').addEventListener('click',function(){ $('kz-gmenu').style.display='none'; });
+  $('kz-reorg').onclick=reorganizarCabos;
   $('kz-del').onclick=apagar;
   $('kz-delp').onclick=apagarProjeto;
   $('kz-lix').onclick=abrirLixeira;
