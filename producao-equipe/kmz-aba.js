@@ -318,8 +318,8 @@ function tipoCabo(nome){
   return null;
 }
 function tipoCaboEfetivo(l){
-  var pasta=(S.dados.pastas[l[0]]||'').split('/').pop();
-  if(/^RESERVAS?$/i.test(pasta)) return '12FO';
+  var pasta=S.dados.pastas[l[0]]||'';
+  if(/\bRESERVAS?\b/i.test(pasta)) return '12FO';
   return tipoCabo(l[1]);
 }
 function pastaParaTipo(tipo){
