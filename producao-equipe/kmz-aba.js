@@ -414,7 +414,7 @@ function montar(){
    '<button id="kz-del">🗑️ Apagar KMZ do projeto</button><button id="kz-delp">🗑️ Apagar projeto</button>'+
    '<button id="kz-lix">♻️ Lixeira (recuperar)</button></div></div>'+
    '<div id="kz-status"></div></div>'+
-   '<div class="kz-body"><aside class="kz-side" id="kz-side"><button class="kz-btn" id="kz-sx" style="display:none;width:100%;margin-bottom:8px">✕ Fechar menu</button><button class="kz-btn" id="kz-addp" style="width:100%;margin-bottom:8px">📁 Adicionar pasta</button><input type="search" id="kz-busca" placeholder="Buscar nº ou nome da caixa"><div id="kz-res"></div><div id="kz-pastas"></div></aside><div id="kz-bd"></div>'+
+   '<div class="kz-body"><aside class="kz-side" id="kz-side"><button class="kz-btn" id="kz-sx" style="display:none;width:100%;margin-bottom:8px">✕ Fechar menu</button><button class="kz-btn" id="kz-addp" style="width:100%;margin-bottom:8px">📁 Adicionar pasta</button><div style="display:flex;gap:6px;margin-bottom:8px"><button class="kz-btn" id="kz-all" style="flex:1">☑️ Marcar todos</button><button class="kz-btn" id="kz-none" style="flex:1">☐ Desmarcar todos</button></div><input type="search" id="kz-busca" placeholder="Buscar nº ou nome da caixa"><div id="kz-res"></div><div id="kz-pastas"></div></aside><div id="kz-bd"></div>'+
    '<div class="kz-mapwrap"><button class="kz-btn" id="kz-tog">☰ Pastas</button>'+
    '<div class="kz-bar"><button id="kz-b-menu" title="Menu">☰</button><button id="kz-b-busca" title="Buscar">🔍</button><button id="kz-b-sair" title="Voltar ao painel">⬅</button></div>'+
    '<button id="kz-add" title="Adicionar caixa ou cabo">➕📍</button><div id="kz-cross"><svg width="54" height="54" viewBox="0 0 54 54"><circle cx="27" cy="27" r="14" fill="rgba(255,255,255,.35)" stroke="#000" stroke-width="4"/><path d="M27 2v14M27 38v14M2 27h14M38 27h14" stroke="#000" stroke-width="4"/><path d="M27 2v14M27 38v14M2 27h14M38 27h14" stroke="#fff" stroke-width="1.5"/></svg></div><div id="kz-ebar"><div id="kz-elen"></div><div class="r"><button id="kz-ef">＋ Fim</button><button id="kz-ei">＋ Início</button><button id="kz-eu">⌫ Último</button><button id="kz-ep1">⌫ Primeiro</button></div><div class="r"><button id="kz-esv">💾 Salvar</button><button id="kz-ecn">Cancelar</button></div></div><div id="kz-pbar"><div style="display:flex;gap:10px"><button id="kz-pn">Cancelar</button><button id="kz-pok">OK</button><button id="kz-pg" title="Ir para minha localização">🛰️</button></div><div id="kz-pco"></div></div><div id="kz-map"></div><div id="kz-toast"></div><div id="kz-card"></div></div></div>';
@@ -465,6 +465,8 @@ function montar(){
   $('kz-add').onclick=menuAdd;
   $('kz-xm').onclick=function(){ exportar('mm'); }; $('kz-xk').onclick=function(){ exportar('kmz'); }; $('kz-xl').onclick=function(){ exportar('kml'); };
   $('kz-addp').onclick=function(){ addPasta(''); };
+  $('kz-all').onclick=function(){ marcarTodos(true); };
+  $('kz-none').onclick=function(){ marcarTodos(false); };
   $('kz-tog').onclick=function(){ $('kz-side').classList.toggle('aberto'); };
   $('kz-proj').onchange=function(){ selecionar(this.value); };
   $('kz-busca').oninput=buscar;
@@ -623,6 +625,15 @@ function montarArvore(){
     pintar(); rotular();
   };
   pintar();
+}
+function marcarTodos(on){
+  if(!S.grupos.length){ msg('Nenhuma pasta pra marcar.',true); return; }
+  S.grupos.forEach(function(g){
+    g.on=on;
+    if(on){ delete S.off[g.nome]; g.camada.addTo(S.map); }
+    else { S.off[g.nome]=1; S.map.removeLayer(g.camada); }
+  });
+  montarArvore(); rotular();
 }
 function metaAtual(){
   var d=S.dados, m=d.meta||{};
