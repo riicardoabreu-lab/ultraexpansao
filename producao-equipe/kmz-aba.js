@@ -317,6 +317,11 @@ function tipoCabo(nome){
   if(n===12) return '12FO'; if(n===24) return '24FO'; if(n===36) return '36FO'; if(n===6) return '06FO';
   return null;
 }
+function tipoCaboEfetivo(l){
+  var pasta=(S.dados.pastas[l[0]]||'').split('/').pop();
+  if(/^RESERVAS?$/i.test(pasta)) return '12FO';
+  return tipoCabo(l[1]);
+}
 function pastaParaTipo(tipo){
   var d=S.dados, i, ultimo;
   for(i=0;i<d.pastas.length;i++){
@@ -338,21 +343,21 @@ function reorganizarCabos(){
   if(!S.dados || !S.dados.lns.length){ msg('Este projeto não tem cabos.',true); return; }
   var contagem={}, naoId=0;
   S.dados.lns.forEach(function(l){
-    var tipo=tipoCabo(l[1]);
+    var tipo=tipoCaboEfetivo(l);
     if(!tipo){ naoId++; return; }
     contagem[tipo]=(contagem[tipo]||0)+1;
   });
   var tipos=TIPOS_CABO.filter(function(t){ return contagem[t]; });
   if(!tipos.length){ msg('Nenhum cabo com nome reconhecível (12FO/24FO/36FO/06FO/DROP).',true); return; }
   var resumo=tipos.map(function(t){ return t+': '+contagem[t]+' cabo(s)'; }).join('\n');
-  if(!confirm('Mover cada cabo pra pasta do tipo dele, pelo nome:\n\n'+resumo+
+  if(!confirm('Mover cada cabo pra pasta do tipo dele (pelo nome, ou 12FO se estiver em "Reserva"):\n\n'+resumo+
     (naoId?'\n\nNão identificado (nome sem padrão 12FO/24FO/36FO/06FO/DROP): '+naoId+' — esses ficam onde estão.':'')+
     '\n\nConfirma?')) return;
   var destino={};
   tipos.forEach(function(t){ destino[t]=pastaParaTipo(t); });
   var movidos=0;
   S.dados.lns.forEach(function(l){
-    var tipo=tipoCabo(l[1]);
+    var tipo=tipoCaboEfetivo(l);
     if(tipo && destino[tipo]!=null && l[0]!==destino[tipo]){ l[0]=destino[tipo]; movidos++; }
   });
   if(!movidos){ msg('Os cabos reconhecidos já estavam na pasta certa.'); return; }
