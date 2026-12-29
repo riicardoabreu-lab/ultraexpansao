@@ -14,7 +14,7 @@
 
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
   import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-  import { getFirestore, collection, doc, setDoc, getDoc, getDocs, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+  import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, waitForPendingWrites, getDocFromCache, getDocsFromCache, collection, doc, setDoc, getDoc, getDocs, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
   const fb = initializeApp({
     apiKey: "AIzaSyCryi9kBLRbe1Vc8nqwYa886Pc9GxaXWwU",
     authDomain: "isp-manager-ce.firebaseapp.com",
@@ -24,7 +24,23 @@
     appId: "1:374725918192:web:5afa4ee05de2db85bbf135"
   });
   const auth = getAuth(fb);
-  const fsDb = getFirestore(fb);
+  // Cache persistente (IndexedDB): o que for gravado sem internet fica na fila do aparelho e sobe sozinho quando o sinal volta.
+  let fsDb;
+  try { fsDb = initializeFirestore(fb, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager(), cacheSizeBytes: 500 * 1024 * 1024 }) }); }
+  catch(e) { console.warn('cache offline indisponível:', e); fsDb = getFirestore(fb); }
+  // Sem internet o setDoc só "resolve" quando o servidor confirma. Esperamos no máximo 6s: passou disso, a gravação
+  // já está na fila do aparelho — avisamos com a faixa "sem internet" e seguimos.
+  const _ack = (p) => new Promise((res, rej) => {
+    let fim = false;
+    const t = setTimeout(() => {
+      if(fim) return; fim = true;
+      if(window._kmzPendente) window._kmzPendente(true);
+      // p só resolve quando o servidor confirma e REJEITA se o servidor recusar (ex.: sessão vencida) - antes esse erro sumia calado.
+      p.then(() => { if(window._kmzPendente) window._kmzPendente(false); }, (e) => { if(window._kmzRejeitada) window._kmzRejeitada(e); });
+      res();
+    }, 6000);
+    p.then(() => { if(fim) return; fim = true; clearTimeout(t); res(); }, (e) => { if(fim) return; fim = true; clearTimeout(t); rej(e); });
+  });
 
   // As regras do Firestore (producao_equipe) exigem request.auth != null -
   // login anônimo satisfaz isso sem precisar de conta/senha de verdade por
@@ -43,14 +59,15 @@
   const _kmzCol = (prov) => collection(fsDb, 'producao_equipe_provedores', prov, 'kmz');
   window._kmzApi = {
     carregar: async (prov) => {
-      const m = await getDoc(doc(_kmzCol(prov), 'meta'));
+      const off = !navigator.onLine;
+      const m = off ? await getDocFromCache(doc(_kmzCol(prov), 'meta')) : await getDoc(doc(_kmzCol(prov), 'meta'));
       if(!m.exists()) return null;
-      const snap = await getDocs(_kmzCol(prov));
+      const snap = off ? await getDocsFromCache(_kmzCol(prov)) : await getDocs(_kmzCol(prov));
       const partes = []; let edits = {};
       snap.forEach(d => { if(d.id === 'edits') edits = d.data(); else if(d.id !== 'meta') partes.push({ id: d.id, j: d.data().j }); });
       return { meta: m.data(), partes, edits };
     },
-    salvarMeta: (prov, meta) => setDoc(doc(_kmzCol(prov), 'meta'), meta),
+    salvarMeta: (prov, meta) => _ack(setDoc(doc(_kmzCol(prov), 'meta'), meta)),
     criarProjeto: (nome) => setDoc(doc(fsDb, 'producao_equipe_provedores', nome), { nome, totalCaixas: 0 }, { merge: true }),
     // Lixeira: antes de apagar KMZ/projeto, copia tudo pra producao_equipe_config/lixeira_*
     // (as regras já liberam essa coleção). Só apaga depois da cópia completa.
@@ -86,25 +103,49 @@
     },
     salvarPartes: async (prov, meta, partes, tipo) => {
       const col = _kmzCol(prov);
-      const antigos = await getDocs(col);
+      const antigos = navigator.onLine ? await getDocs(col) : await getDocsFromCache(col);
       const novos = new Set(partes.map(p => p.id));
-      for(const p of partes) await setDoc(doc(col, p.id), { j: JSON.stringify(p.d) });
-      await setDoc(doc(col, 'meta'), meta);
-      const t = [];
-      antigos.forEach(d => { if(d.id !== 'meta' && d.id !== 'edits' && d.id.charAt(0) === tipo && !novos.has(d.id)) t.push(deleteDoc(d.ref)); });
-      await Promise.all(t);
+      const w = partes.map(p => setDoc(doc(col, p.id), { j: JSON.stringify(p.d) }));
+      w.push(setDoc(doc(col, 'meta'), meta));
+      antigos.forEach(d => { if(d.id !== 'meta' && d.id !== 'edits' && d.id.charAt(0) === tipo && !novos.has(d.id)) w.push(deleteDoc(d.ref)); });
+      await _ack(Promise.all(w));
     },
-    salvarEdits: (prov, obj) => setDoc(doc(_kmzCol(prov), 'edits'), obj),
-    salvarEdit: (prov, chave, valor) => setDoc(doc(_kmzCol(prov), 'edits'), { [chave]: JSON.stringify(valor) }, { merge: true }),
+    salvarEdits: (prov, obj) => _ack(setDoc(doc(_kmzCol(prov), 'edits'), obj)),
+    // Cada gravação também vai para um LOG que nunca é sobrescrito (producao_equipe_provedores/{prov}/edits_log): se alguma edição
+    // for perdida ou sobrescrita por engano, o valor anterior continua lá e dá para restaurar.
+    salvarEdit: (prov, chave, valor) => {
+      let por = ''; try { por = (window.KmzAba && KmzAba._estado().cfg.foto.tecnico()) || ''; } catch(e) {}
+      const logId = Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+      // O servidor se protege sozinho: o valor gravado é SEMPRE (o que já está salvo) + (o que veio agora), campo a campo.
+      // Assim, mesmo um celular com versão antiga do app (que manda só os campos editados) não apaga mais nada.
+      // Offline lê do cache do aparelho; se não conseguir ler em 2,5 s, grava só o que veio.
+      const lerAtual = async () => {
+        try {
+          const s = await Promise.race([getDoc(doc(_kmzCol(prov), 'edits')), new Promise((_, no) => setTimeout(() => no(new Error('t')), 2500))]);
+          const raw = s.exists() ? s.data()[chave] : null;
+          return raw ? JSON.parse(raw) : {};
+        } catch(e) { return {}; }
+      };
+      const todos = lerAtual().then(atual => {
+        const json = JSON.stringify(Object.assign({}, atual, valor));
+        return Promise.all([
+          setDoc(doc(_kmzCol(prov), 'edits'), { [chave]: json }, { merge: true }),
+          // LOG que nunca é sobrescrito: guarda o que o técnico enviou (v) e o valor final gravado (f).
+          setDoc(doc(fsDb, 'producao_equipe_provedores', prov, 'edits_log', logId), { k: chave, v: JSON.stringify(valor), f: json, t: Date.now(), por }),
+        ]);
+      });
+      // Selo por caixa: só vira "salvo no servidor" quando o servidor confirma (offline fica "aguardando internet").
+      todos.then(() => { if(window._kmzEdSync) window._kmzEdSync(chave, 'ok'); }, () => { if(window._kmzEdSync) window._kmzEdSync(chave, 'erro'); });
+      return _ack(todos);
+    },
     salvar: async (prov, meta, partes) => {
       const col = _kmzCol(prov);
-      const antigos = await getDocs(col);
+      const antigos = navigator.onLine ? await getDocs(col) : await getDocsFromCache(col);
       const novos = new Set(partes.map(p => p.id));
-      for(const p of partes) await setDoc(doc(col, p.id), { j: JSON.stringify(p.d) });
-      await setDoc(doc(col, 'meta'), meta);
-      const apagar = [];
-      antigos.forEach(d => { if(d.id !== 'meta' && d.id !== 'edits' && !novos.has(d.id)) apagar.push(deleteDoc(d.ref)); });
-      await Promise.all(apagar);
+      const w = partes.map(p => setDoc(doc(col, p.id), { j: JSON.stringify(p.d) }));
+      w.push(setDoc(doc(col, 'meta'), meta));
+      antigos.forEach(d => { if(d.id !== 'meta' && d.id !== 'edits' && !novos.has(d.id)) w.push(deleteDoc(d.ref)); });
+      await _ack(Promise.all(w));
     },
     apagar: async (prov) => {
       await window._kmzApi._lixSalvar(prov, 'kmz');
@@ -152,10 +193,13 @@
 <title>Produção da Equipe · Lançamento (Técnico)</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="leaflet-rotate.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-<script src="kmz-aba.js"></script>
+<script src="kmz-aba.js?v=3"></script>
+<script>if('serviceWorker' in navigator) window.addEventListener('load',function(){ navigator.serviceWorker.register('sw.js').catch(function(){}); });</script>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script src="tema.js?v=1"></script>
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 :root{
@@ -206,11 +250,14 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--tx);min-hei
 <!-- LOGIN -->
 <div id="tela-senha" class="wrap">
   <div class="card">
-    <div class="topo"><div><h1>🚀 Lançamento diário</h1><div class="sub">Produção da Equipe · Infolink</div></div></div>
+    <div class="topo"><div><h1>🚀 Lançamento diário</h1><div class="sub">Produção da Equipe · Infolink</div></div><button type="button" class="btn btn-tema">☀️ Claro</button></div>
+    <p id="login-carregando" class="sub" style="margin:18px 0 6px">Carregando…</p>
+    <div id="login-campos" style="display:none">
     <div class="fl" id="fl-nome" style="display:none"><label>Meu nome</label><select id="in-nome"></select></div>
     <div class="fl"><label>Senha de acesso</label><input type="password" id="in-senha" placeholder="Senha" autocomplete="off"></div>
     <button class="btn pri" id="btn-entrar">Entrar</button>
     <p id="erro-senha" style="color:var(--rd);font-size:12.5px;margin-top:10px;display:none">Senha incorreta.</p>
+    </div>
   </div>
 </div>
 
@@ -218,7 +265,8 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--tx);min-hei
 <div id="tela-form" class="wrap" style="display:none;max-width:920px">
   <div class="topo">
     <div><h1>🚀 Produção da Equipe</h1><div class="sub">Infolink · Expansão <span id="quem" style="margin-left:6px;color:var(--tx);font-weight:600"></span></div></div>
-    <div style="display:flex;gap:8px"><button class="btn" id="btn-atualizar" title="Atualizar a página">🔄 Atualizar</button>
+    <div style="display:flex;gap:8px"><button type="button" class="btn btn-tema">☀️ Claro</button>
+    <button class="btn" id="btn-atualizar" title="Atualizar a página">🔄 Atualizar</button>
     <button class="btn" id="btn-sair">Sair</button></div>
   </div>
 
@@ -476,11 +524,22 @@ function renderPainelTecnico(){
 }
 
 // ---------- provedores (só leitura - meta x coletado) ----------
+// Núcleo do nome: sem siglas finais de 1-2 letras ("CONNECT CE" -> "connect"), pra
+// "CONNECT" sozinho num lançamento também cair em "CONNECT CE".
+function nomeNucleo(nomeN){ const p = nomeN.split(' '); while(p.length>1 && p[p.length-1].length<=2) p.pop(); const n = p.join(' '); return n.length>=4 ? n : ''; }
 function entradasDoProvedorTec(nomeProvedor){
-  // Mesmo mecanismo de apelidos do painel principal (ver PROVEDORES em
-  // index.html) - "IP2" e "CONNECT CE" por exemplo são a mesma empresa.
-  const prov = PROVEDORES_TEC[nomeProvedor] || {};
-  const alvos = [nomeProvedor, ...(prov.apelidos||[])].map(normalizar).filter(Boolean);
+  // Mesma regra do painel principal (index.html): cada lançamento conta em
+  // UM único provedor - vence o apelido relacionado ao nome do provedor e,
+  // no empate, o texto casado mais longo ("ip2 caucaia" ganha de "ip2").
+  const normProv = txt => normalizar(txt).replace(/\s+/g,' ').trim();
+  const cands = [];
+  Object.keys(PROVEDORES_TEC).forEach(nome=>{
+    const nomeN = normProv(nome);
+    const apelidos = (PROVEDORES_TEC[nome] && PROVEDORES_TEC[nome].apelidos) || [];
+    new Set([nomeN, nomeNucleo(nomeN), ...apelidos.map(normProv)]).forEach(alvo=>{
+      if(alvo) cands.push({ nome, alvo, rel: (nomeN.includes(alvo) || alvo.includes(nomeN)) ? 1 : 0 });
+    });
+  });
   let coletado = 0;
   const diasComLancamento = new Set();
   Object.keys(DIAS).forEach(k=>{
@@ -488,8 +547,13 @@ function entradasDoProvedorTec(nomeProvedor){
     TIMES.forEach(t=>{
       const e = dia.equipes && dia.equipes[t];
       if(!e || e.tipo!=='numero' || !e.bairro) return;
-      const bairroNorm = normalizar(e.bairro);
-      if(alvos.some(a=>bairroNorm.includes(a))){ coletado += Number(e.valor)||0; diasComLancamento.add(k); }
+      const bairroNorm = normProv(e.bairro);
+      let melhor = null;
+      cands.forEach(c=>{
+        if(!bairroNorm.includes(c.alvo)) return;
+        if(!melhor || c.rel>melhor.rel || (c.rel===melhor.rel && c.alvo.length>melhor.alvo.length)) melhor = c;
+      });
+      if(melhor && melhor.nome===nomeProvedor){ coletado += Number(e.valor)||0; diasComLancamento.add(k); }
     });
   });
   return {coletado, diasTrabalhados: diasComLancamento.size};
@@ -551,8 +615,12 @@ function popularLogin(lista){
   document.getElementById('fl-nome').style.display = tem ? 'flex' : 'none';
   document.getElementById('in-nome').innerHTML = USUARIOS.map(u=>`<option value="${u.nome.replace(/"/g,'&quot;')}">${u.nome}</option>`).join('');
 }
+function mostrarCamposLogin(){ // só mostra o formulário depois de saber se há login por nome (evita o "pisca" da tela antiga)
+  document.getElementById('login-carregando').style.display = 'none';
+  document.getElementById('login-campos').style.display = 'block';
+}
 function carregarUsuariosLogin(){
-  return window._carregarUsuarios().then(popularLogin).catch(err=>{ console.error('lista de técnicos falhou:', err); });
+  return window._carregarUsuarios().then(popularLogin).catch(err=>{ console.error('lista de técnicos falhou:', err); }).finally(mostrarCamposLogin);
 }
 async function entrar(){
   const senha = document.getElementById('in-senha').value;
@@ -668,7 +736,8 @@ document.getElementById('btn-salvar').addEventListener('click', ()=>{
       document.getElementById('in-valor').value = '';
       document.getElementById('in-bairro').value = '';
       fetch('/api/producao-equipe-sheets-sync', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({data}) })
-        .catch(err=>console.error('sync planilha falhou:', err));
+        .then(r=>r.json()).then(r=>{ if(!r.ok){ console.error('sync planilha:', r); toast('Salvo no app, mas NÃO foi pra planilha: '+(r.motivo||r.error||'erro')); } })
+        .catch(err=>{ console.error('sync planilha falhou:', err); toast('Salvo no app, mas a planilha não respondeu'); });
     })
     .catch(err=>{ console.error(err); toast('Erro ao salvar'); });
 });

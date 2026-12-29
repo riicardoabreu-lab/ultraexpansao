@@ -3,6 +3,10 @@
     {
       "path": "/api/geogrid-cron-sync",
       "schedule": "0 10 * * *"
+    },
+    {
+      "path": "/api/producao-equipe-sheets-sync?recentes=7",
+      "schedule": "0 23 * * *"
     }
   ],
   "headers": [

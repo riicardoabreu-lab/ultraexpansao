@@ -10,8 +10,13 @@ const { JWT } = require('google-auth-library');
 // das equipes vai pra coluna F (empurrada quando a coluna E foi inserida).
 const SPREADSHEET_ID = '12jcrDCRVm-E9lV9euPTzQIXuhZlJaW7QADw3lLu1m-c';
 const SHEET_NAME = 'Página1';
-const COLUNA_POR_EQUIPE = { 'Gutembergue': 'C', 'Yan': 'D', 'Felipe': 'E' };
-const COLUNA_BAIRRO = 'F';
+const COLUNA_POR_EQUIPE = { 'Gutembergue': 'C', 'Yan': 'D', 'Felipe': 'E', 'Maisson': 'E' };
+// Compara nomes sem acento/maiúscula/espaço sobrando (ex.: "maisson " = "Maisson").
+const norm = n => String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+const COLUNA_NORM = Object.fromEntries(Object.entries(COLUNA_POR_EQUIPE).map(([k, v]) => [norm(k), v]));
+// Bairro/atividade de cada equipe na própria coluna: F = Equipe 1 (Bairro), G = Equipe 2 (Bairro), H = Equipe 3 (Bairro).
+const COLUNA_BAIRRO_POR_EQUIPE = { 'Gutembergue': 'F', 'Yan': 'G', 'Felipe': 'H', 'Maisson': 'H' };
+const BAIRRO_NORM = Object.fromEntries(Object.entries(COLUNA_BAIRRO_POR_EQUIPE).map(([k, v]) => [norm(k), v]));
 const STATUS_PLANILHA = { folga: 'FOLGA', feriado: 'FERIADO', dayoff: 'Day Off', atestado: 'ATESTADO', outro: 'OUTRO' };
 
 // Mesmo padrão de api/_lib/geogrid.js (FIREBASE_SERVICE_ACCOUNT_B64 é o
@@ -76,28 +81,44 @@ async function encontrarLinha(auth, dataISO) {
   return null;
 }
 
+const DIAS_SEMANA = ['domingo','segunda-feira','terça-feira','quarta-feira','quinta-feira','sexta-feira','sábado'];
+
+// Se a data não existe na coluna A (dia pulado/digitado errado na planilha),
+// acrescenta uma linha nova no fim em vez de perder o lançamento.
+async function criarLinhaData(auth, dataISO) {
+  const [y, m, d] = dataISO.split('-');
+  const dia = DIAS_SEMANA[new Date(Date.UTC(+y, +m - 1, +d)).getUTCDay()];
+  const url = `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${encodeURIComponent(SHEET_NAME + '!A:B')}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`;
+  const { data } = await auth.request({ url, method: 'POST', data: { values: [[`${d}/${m}/${y}`, dia]] } });
+  const mm = /!A(\d+)/.exec((data.updates && data.updates.updatedRange) || '');
+  return mm ? Number(mm[1]) : null;
+}
+
 async function sincronizarData(auth, dataISO) {
   const snap = await getDb().collection('producao_equipe').doc(dataISO).get();
   if (!snap.exists) return { ok: false, motivo: 'dia não encontrado no Firestore' };
   const equipes = snap.data().equipes || {};
 
-  const linha = await encontrarLinha(auth, dataISO);
-  if (!linha) return { ok: false, motivo: `data ${dataISO} não encontrada na coluna A da planilha` };
+  let linha = await encontrarLinha(auth, dataISO);
+  let linhaCriada = false;
+  if (!linha) { linha = await criarLinhaData(auth, dataISO); linhaCriada = true; }
+  if (!linha) return { ok: false, motivo: `data ${dataISO} não encontrada na coluna A da planilha e não foi possível criar a linha` };
 
   const updates = [];
-  const bairros = [];
-  for (const [nomeEquipe, col] of Object.entries(COLUNA_POR_EQUIPE)) {
-    const e = equipes[nomeEquipe];
-    if (!e) continue; // não lançado ainda - não sobrescreve o que já está na planilha
+  const semColuna = Object.keys(equipes).filter(n => !COLUNA_NORM[norm(n)]);
+  for (const [nomeEquipe, e] of Object.entries(equipes)) {
+    const col = COLUNA_NORM[norm(nomeEquipe)];
+    if (!col || !e) continue; // não lançado ainda - não sobrescreve o que já está na planilha
     const valor = e.tipo === 'numero' ? (Number(e.valor) || 0) : (STATUS_PLANILHA[e.tipo] || '');
     updates.push({ range: `${SHEET_NAME}!${col}${linha}`, values: [[valor]] });
-    if (e.bairro) bairros.push(e.bairro);
+    if (e.bairro) updates.push({ range: `${SHEET_NAME}!${BAIRRO_NORM[norm(nomeEquipe)]}${linha}`, values: [[e.bairro]] });
   }
-  if (bairros.length) updates.push({ range: `${SHEET_NAME}!${COLUNA_BAIRRO}${linha}`, values: [[bairros.join(' / ')]] });
-  if (!updates.length) return { ok: false, motivo: 'nenhuma equipe mapeada (Gutembergue/Yan) lançada nesse dia' };
+  if (!updates.length) return { ok: false, motivo: 'nenhuma equipe mapeada (Gutembergue/Yan/Felipe) lançada nesse dia', equipesSemColuna: semColuna };
 
   await sheetsBatchUpdate(auth, updates);
-  return { ok: true, linha, colunasAtualizadas: updates.map(u => u.range) };
+  const r = { ok: true, linha, linhaCriada, colunasAtualizadas: updates.map(u => u.range) };
+  if (semColuna.length) { r.ok = false; r.motivo = `equipe(s) sem coluna na planilha: ${semColuna.join(', ')}`; r.equipesSemColuna = semColuna; }
+  return r;
 }
 
 module.exports = async (req, res) => {
@@ -108,7 +129,7 @@ module.exports = async (req, res) => {
     // testar/forçar manualmente direto pela URL (sem corpo de requisição).
     const params = { ...req.query, ...body };
 
-    if (req.method === 'GET' && !params.data && !params.backfillAll && !params.addTeam && !params.removerFantasma && !params.verProvedor) {
+    if (req.method === 'GET' && !params.data && !params.backfillAll && !params.recentes && !params.addTeam && !params.removeTeam && !params.removerFantasma && !params.verProvedor && !params.kmzDiag) {
       // Só pra configuração inicial: descobrir o e-mail da service account
       // pra compartilhar a planilha como Editor com ela. Não expõe a chave privada.
       res.status(200).json({ clientEmail: carregarCredencial().clientEmail });
@@ -128,6 +149,35 @@ module.exports = async (req, res) => {
       if (!nomes.includes(params.addTeam)) nomes.push(params.addTeam);
       await ref.set({ nomes });
       res.status(200).json({ ok: true, nomes });
+      return;
+    }
+
+    // Tira a equipe da lista ativa (producao_equipe_config/times) sem apagar
+    // nenhum lançamento - equivalente ao 🗑 do painel Equipes.
+    if (params.removeTeam) {
+      const ref = getDb().collection('producao_equipe_config').doc('times');
+      const snap = await ref.get();
+      const nomes = (snap.exists ? (snap.data().nomes || []) : []).filter(n => n !== params.removeTeam);
+      await ref.set({ nomes });
+      res.status(200).json({ ok: true, nomes });
+      return;
+    }
+
+    // Diagnóstico SOMENTE LEITURA do KMZ de um projeto (?kmzDiag=Connect+CE&buscar=26693):
+    // tamanho do doc de edições (limite do Firestore: 1 MiB) e se a caixa buscada está nele.
+    if (params.kmzDiag) {
+      const col = getDb().collection('producao_equipe_provedores').doc(params.kmzDiag).collection('kmz');
+      const snap = await col.get();
+      const docs = snap.docs.map(d => ({ id: d.id, bytes: Buffer.byteLength(JSON.stringify(d.data()), 'utf8') }));
+      const ed = snap.docs.find(d => d.id === 'edits');
+      const edData = ed ? ed.data() : {};
+      const chaves = Object.keys(edData);
+      const achadas = params.buscar
+        ? chaves.filter(k => k.includes(params.buscar) || String(edData[k]).includes(params.buscar)).map(k => ({ chave: k, valor: String(edData[k]).slice(0, 400) }))
+        : [];
+      let nosPontos = [];
+      if (params.buscar) for (const d of snap.docs) { if (d.id === 'edits' || d.id === 'meta') continue; const j = String(d.data().j || ''); let i = -1; while ((i = j.indexOf(params.buscar, i + 1)) >= 0 && nosPontos.length < 5) nosPontos.push({ doc: d.id, trecho: j.slice(Math.max(0, i - 60), i + 120) }); }
+      res.status(200).json({ nosPontos, projeto: params.kmzDiag, totalDocs: docs.length, edits: { existe: !!ed, chaves: chaves.length, bytes: docs.find(d => d.id === 'edits')?.bytes || 0, limiteBytes: 1048576 }, maiores: docs.sort((a, b) => b.bytes - a.bytes).slice(0, 5), achadas });
       return;
     }
 
@@ -169,6 +219,18 @@ module.exports = async (req, res) => {
     }
 
     const auth = getSheetsAuth();
+
+    if (params.recentes) {
+      const n = Math.min(Number(params.recentes) || 7, 31);
+      const resultados = [];
+      for (let i = 0; i < n; i++) {
+        const dt = new Date(Date.now() - 3 * 3600 * 1000 - i * 86400000).toISOString().slice(0, 10); // fuso Brasília
+        const r = await sincronizarData(auth, dt);
+        if (r.ok || !/não encontrado no Firestore/.test(r.motivo || '')) resultados.push({ data: dt, ...r });
+      }
+      res.status(200).json({ ok: true, resultados });
+      return;
+    }
 
     if (params.backfillAll) {
       const snaps = await getDb().collection('producao_equipe').get();

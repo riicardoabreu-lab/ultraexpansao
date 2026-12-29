@@ -181,14 +181,38 @@ var MODELO_DESC='SPLITTER:\nFIBRA:\nCABO:\nPOTENCIA:\nCLIENTE:';
 function descLimpa(v){ v=(v||'').trim(); return v===MODELO_DESC ? '' : v; }
 var ICONES={ circulo:'Círculo', quadrado:'Caixa (■)', losango:'CTO (◆)', triangulo:'CEO (▲)', pino:'Pino', estrela:'Estrela' };
 var ICONE_LISTA=['circulo','quadrado','losango','triangulo','pino','estrela'];
+function tamIc(){ // tamanho do ícone conforme o zoom: pequeno no zoom aberto (não cobre o mapa), cheio de perto
+  var z=S.map ? S.map.getZoom() : 17;
+  return z>=17?24 : z>=16?20 : z>=15?16 : z>=14?12 : z>=13?9 : z>=12?7 : 6;
+}
 function mkIcon(tipo, cor){
-  var f='fill="'+cor+'" stroke="#000" stroke-width="1.5"', sh='';
+  var T=tamIc(), f='fill="'+cor+'" stroke="#000" stroke-width="'+(T<12?2.5:1.5)+'"', sh='';
   if(tipo==='quadrado') sh='<rect x="3" y="3" width="18" height="18" rx="2" '+f+'/>';
   else if(tipo==='losango') sh='<polygon points="12,1 23,12 12,23 1,12" '+f+'/>';
   else if(tipo==='triangulo') sh='<polygon points="12,2 23,21 1,21" '+f+'/>';
   else if(tipo==='estrela') sh='<polygon points="12,1 15,9 23,9 17,14 19,22 12,17 5,22 7,14 1,9 9,9" '+f+'/>';
   else sh='<path d="M12 23C12 23 4 14 4 9a8 8 0 0 1 16 0c0 5-8 14-8 14z" '+f+'/><circle cx="12" cy="9" r="3" fill="#fff"/>';
-  return L.divIcon({ className:'kz-ic', html:'<svg width="24" height="24" viewBox="0 0 24 24">'+sh+'</svg>', iconSize:[24,24], iconAnchor:tipo==='pino'?[12,22]:[12,12] });
+  var svg='<svg width="'+T+'" height="'+T+'" viewBox="0 0 24 24">'+sh+'</svg>';
+  if(tipo==='pino' || T>=20) return L.divIcon({ className:'kz-ic', html:svg, iconSize:[T,T], iconAnchor:tipo==='pino'?[T/2,T*22/24]:[T/2,T/2] });
+  // ícone pequeno: área de toque de 20px (ícone centralizado) para ainda dar pra tocar
+  return L.divIcon({ className:'kz-ic', html:'<div style="width:20px;height:20px;display:flex;align-items:center;justify-content:center">'+svg+'</div>', iconSize:[20,20], iconAnchor:[10,10] });
+}
+function lnsAtras(){ // cabos por baixo dos pontos: no canvas quem foi desenhado por último pega o toque, e o cabo (tolerância de 12px) engolia o toque na CEO/caixa em cima dele
+  if(!S.map||!S.grupos) return;
+  S.grupos.forEach(function(g){ (g.linhas||[]).forEach(function(pl){ if(S.map.hasLayer(pl)) pl.bringToBack(); }); });
+}
+function escalarIcones(){ // só refaz os ícones se a faixa de tamanho mudou, e só os que estão na tela (o resto, ao aparecer)
+  var T=tamIc(); if(T===S.tIc) return; S.tIc=T; atualizarVisiveis();
+}
+function atualizarVisiveis(){
+  if(!S.map||!S.marcadores.length) return;
+  var T=S.tIc||tamIc(), b=S.map.getBounds().pad(0.3), r=Math.max(3,Math.round(T/3));
+  for(var i=0;i<S.marcadores.length;i++){
+    var mk=S.marcadores[i]; if(mk._t===T) continue;
+    if(!b.contains(mk.getLatLng())) continue;
+    if(mk.setRadius) mk.setRadius(r); else mk.setIcon(mkIcon(mk._p[7]||mk._g.icone, mk._p[8]||mk._g.cor));
+    mk._t=T;
+  }
 }
 function grupoDe(i){ return S.grupos[i] || {icone:'circulo',cor:CORES[0]}; }
 function icoHtml(id, ic, cor, g){
@@ -215,6 +239,34 @@ function fotoDb(cb){
   try{ var rq=indexedDB.open('kmzfotos-v1',1); rq.onupgradeneeded=function(){ rq.result.createObjectStore('f',{keyPath:'id'}); };
     rq.onsuccess=function(){ FQ.db=rq.result; cb(FQ.db); }; rq.onerror=function(){ cb(null); }; }catch(e){ cb(null); }
 }
+var PEND={dados:false,fotos:0,ed:{}};
+// Selo de sincronização por caixa (mostrado no card): pend = aguardando servidor/internet, ok = confirmado, erro = recusado.
+function selo(){
+  var el=$('kz-sync'); if(!el || !S.atual) return;
+  var st=PEND.ed[kEd(S.atual)];
+  if(st==='pend') el.innerHTML='<span style="color:#f59e0b;font-weight:600">'+(navigator.onLine?'⏳ Enviando ao servidor…':'⏳ Sem internet — guardado no aparelho, sobe sozinho quando voltar')+'</span>';
+  else if(st==='ok') el.innerHTML='<span style="color:#16a34a;font-weight:600">✓ Salvo no servidor</span>';
+  else if(st==='erro') el.innerHTML='<span style="color:#dc2626;font-weight:600">❌ NÃO foi salvo — toque em Editar e salve de novo</span>';
+  else el.innerHTML='';
+}
+window._kmzEdSync=function(k,st){ PEND.ed[k]=st; selo(); };
+window.addEventListener('online',selo); window.addEventListener('offline',selo);
+function faixa(){
+  var b=$('kz-pend');
+  if(!b){ b=document.createElement('div'); b.id='kz-pend'; b.style.cssText='position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:99999;background:#b45309;color:#fff;padding:8px 14px;border-radius:20px;font:600 13px system-ui,sans-serif;box-shadow:0 2px 8px #0006;display:none;max-width:92vw;text-align:center'; document.body.appendChild(b); }
+  var t=[]; if(PEND.dados) t.push('alterações'); if(PEND.fotos) t.push(PEND.fotos+' foto(s)');
+  b.textContent='📴 '+t.join(' e ')+' guardadas no aparelho — enviam sozinhas quando a internet voltar';
+  b.style.display=t.length?'block':'none';
+}
+window._kmzPendente=function(on){ var tinha=PEND.dados; PEND.dados=!!on; faixa(); if(tinha && !on) msg('Alterações enviadas ✓'); };
+window._kmzRejeitada=function(e){
+  PEND.dados=false; faixa();
+  var b=$('kz-erro');
+  if(!b){ b=document.createElement('div'); b.id='kz-erro'; b.style.cssText='position:fixed;top:48px;left:50%;transform:translateX(-50%);z-index:99999;background:#b91c1c;color:#fff;padding:10px 16px;border-radius:14px;font:600 13px system-ui,sans-serif;box-shadow:0 2px 8px #0006;max-width:92vw;text-align:center;cursor:pointer'; b.onclick=function(){ b.style.display='none'; }; document.body.appendChild(b); }
+  b.textContent='❌ Uma alteração NÃO foi salva ('+((e&&(e.code||e.message))||'erro')+'). Abra a caixa e salve de novo; se repetir, saia e entre no app. (toque para fechar)';
+  b.style.display='block';
+};
+function contarFotos(){ fotoDb(function(db){ if(!db) return; var rq=db.transaction('f').objectStore('f').count(); rq.onsuccess=function(){ PEND.fotos=rq.result; faixa(); }; }); }
 function fotoReduzir(file){
   return new Promise(function(ok,err){
     var im=new Image(), u=URL.createObjectURL(file);
@@ -233,23 +285,23 @@ function fotoEnviar(){
       fetch(S.cfg.foto.api,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(Object.assign({},p,{chave:S.cfg.foto.chave}))})
         .then(function(r){ return r.json(); }).then(function(j){
           FQ.busy=false;
-          if(j.ok){ db.transaction('f','readwrite').objectStore('f').delete(p.id); msg('Fotos de "'+p.obs+'" enviadas ✓'); fotoEnviar(); }
+          if(j.ok){ db.transaction('f','readwrite').objectStore('f').delete(p.id); msg('Fotos de "'+p.obs+'" enviadas ✓'); contarFotos(); fotoEnviar(); }
           else msg('Erro ao enviar fotos: '+(j.erro||'?'),true);
-        }).catch(function(e){ FQ.busy=false; msg('Sem conexão — as fotos ficam no aparelho e são enviadas depois.',true); });
+        }).catch(function(e){ FQ.busy=false; contarFotos(); msg('Sem conexão — as fotos ficam no aparelho e são enviadas depois.',true); });
     };
   });
 }
-setInterval(fotoEnviar,30000); window.addEventListener('online',fotoEnviar);
+setInterval(fotoEnviar,30000); window.addEventListener('online',fotoEnviar); window.addEventListener('load',function(){ setTimeout(contarFotos,1500); });
 function enviarFotos(files, p){
   files=Array.prototype.slice.call(files||[],0,3); if(!files.length || !S.cfg.foto) return;
   msg('Preparando '+files.length+' foto(s)…');
   Promise.all(files.map(fotoReduzir)).then(function(b64){
     var num=(/^\s*(\d{5,12})/.exec(p[1])||[])[1]||p[1];
-    var pl={ id:Date.now()+'-'+Math.random().toString(36).slice(2,8), tecnico:(S.cfg.foto.tecnico&&S.cfg.foto.tecnico())||'', tipo:(S.dados.pastas[p[4]]||'').split('/').pop(), lat:p[2], lng:p[3], obs:p[1], numeroTexto:num, fotos:b64 };
+    var pl={ id:Date.now()+'-'+Math.random().toString(36).slice(2,8), tecnico:(S.cfg.foto.tecnico&&S.cfg.foto.tecnico())||'', tipo:(S.dados.pastas[p[4]]||'').split('/').pop(), lat:p[2], lng:p[3], obs:p[1], numeroTexto:num, projeto:S.prov||'', fotos:b64 };
     fotoDb(function(db){
       if(!db){ msg('Não foi possível guardar as fotos neste aparelho.',true); return; }
       var tx=db.transaction('f','readwrite'); tx.objectStore('f').put(pl);
-      tx.oncomplete=function(){ msg('Enviando fotos…'); fotoEnviar(); };
+      tx.oncomplete=function(){ contarFotos(); msg(navigator.onLine?'Enviando fotos…':'Sem internet — fotos guardadas no aparelho.'); fotoEnviar(); };
     });
   }).catch(function(e){ msg('Erro nas fotos: '+(e.message||e),true); });
 }
@@ -342,11 +394,11 @@ function editarLinha(l){
 }
 function editarTraco(l){
   fecharCard(); $('kz-add').style.display='none';
-  var pts=l[2].map(function(c){ return [c[0],c[1]]; }), ext=null, hs=L.layerGroup().addTo(S.map);
+  var pts=l[2].map(function(c){ return [c[0],c[1]]; }), ext=(l._novo?'fim':null), hs=L.layerGroup().addTo(S.map);
   var pl=L.polyline(pts,{color:'#ffffff',weight:4,dashArray:'7 6',interactive:false}).addTo(S.map);
   if(l._pl) l._pl.setStyle({opacity:.2});
   var bar=$('kz-ebar'); bar.style.display='flex';
-  function info(){ $('kz-elen').textContent='📏 '+fmtM(medir(pts))+' · '+pts.length+' pontos'+(ext?' · toque no mapa para estender':''); }
+  function info(){ $('kz-elen').textContent='📏 '+fmtM(medir(pts))+' · '+pts.length+' pontos'+(ext?(l._novo&&pts.length<2?' · toque no mapa para marcar o trajeto':' · toque no mapa para estender'):''); }
   function hIcon(m){ var z=m?12:24; return L.divIcon({className:'',html:'<div style="width:'+z+'px;height:'+z+'px;border-radius:50%;background:'+(m?'rgba(255,255,255,.6)':'#fff')+';border:2px solid #000;box-sizing:border-box"></div>',iconSize:[z,z],iconAnchor:[z/2,z/2]}); }
   function alcas(){
     hs.clearLayers();
@@ -368,25 +420,35 @@ function editarTraco(l){
   S.map.on('click',tocar); S.editando=fim;
   $('kz-ef').onclick=function(){ ext=(ext==='fim'?null:'fim'); info(); };
   $('kz-ei').onclick=function(){ ext=(ext==='ini'?null:'ini'); info(); };
-  $('kz-eu').onclick=function(){ if(pts.length>2){ pts.pop(); pl.setLatLngs(pts); alcas(); info(); } };
-  $('kz-ep1').onclick=function(){ if(pts.length>2){ pts.shift(); pl.setLatLngs(pts); alcas(); info(); } };
+  $('kz-eu').onclick=function(){ if(pts.length>(l._novo?0:2)){ pts.pop(); pl.setLatLngs(pts); alcas(); info(); } };
+  $('kz-ep1').onclick=function(){ if(pts.length>(l._novo?0:2)){ pts.shift(); pl.setLatLngs(pts); alcas(); info(); } };
   $('kz-ecn').onclick=function(){ fim(); };
   $('kz-esv').onclick=function(){
-    l[2]=pts.map(function(c){ return [+c[0].toFixed(6),+c[1].toFixed(6)]; }); fim(); redesenhar(); msg('Salvando cabo…');
+    if(l._novo && pts.length<2){ msg('Marque pelo menos 2 pontos no mapa.',true); return; }
+    l[2]=pts.map(function(c){ return [+c[0].toFixed(6),+c[1].toFixed(6)]; }); if(l._novo){ delete l._novo; S.dados.lns.push(l); } fim(); redesenhar(); msg('Salvando cabo…');
     gravarLinhas().then(function(){ msg('Cabo salvo: '+fmtM(medir(l[2]))); }).catch(function(e){ msg('Erro ao salvar: '+(e.message||e),true); });
   };
   alcas(); info();
 }
 function chave(p){ return 'k'+String(p[2]).replace(/[-.]/g,function(c){return c==='-'?'m':'p';})+'_'+String(p[3]).replace(/[-.]/g,function(c){return c==='-'?'m':'p';}); }
+function kEd(p){ return p._nk||p._k||chave(p); }
+// Grava o registro COMPLETO da caixa (junta com o que já foi salvo). Antes só os campos editados eram gravados e o resto
+// (posição, marca de caixa nova, edições anteriores) era apagado - caixa nova sumia ao editar.
+function edGravar(k, v){
+  S.dados.ed=S.dados.ed||{};
+  var cheio=Object.assign({}, S.dados.ed[k]||{}, v);
+  PEND.ed[k]='pend'; selo();
+  return window._kmzApi.salvarEdit(S.prov, k, cheio).then(function(){ S.dados.ed[k]=cheio; });
+}
 function montarDados(carregado){
   var meta=carregado.meta, pts=[], lns=[];
   carregado.partes.sort(function(a,b){return a.id<b.id?-1:1;}).forEach(function(p){
     if(!/^[pl]\d{3}$/.test(p.id)) return; var d=JSON.parse(p.j); if(p.id.charAt(0)==='p') pts=pts.concat(d); else lns=lns.concat(d);
   });
   var ed={}; Object.keys(carregado.edits||{}).forEach(function(k){ try{ ed[k]=JSON.parse(carregado.edits[k]); }catch(e){} });
-  Object.keys(ed).forEach(function(k){ var e=ed[k]; if(e&&e.novo){ var ix=(meta.pastas||[]).indexOf(e.p); pts.push(['',e.n,e.lat,e.lng,ix>=0?ix:0,e.d||'',e.r||'',e.ic||'',e.cor||'']); } });
-  pts.forEach(function(p){ var e=ed[chave(p)]; if(e){ if(e.n) p[1]=e.n; if(e.d!=null) p[5]=e.d; if(e.r!=null) p[6]=e.r; if(e.ic!=null) p[7]=e.ic; if(e.cor!=null) p[8]=e.cor; if(e.p){ var ix=(meta.pastas||[]).indexOf(e.p); if(ix>=0) p[4]=ix; } } });
-  pts=pts.filter(function(p){ var e=ed[chave(p)]; return !(e&&e.del); });
+  Object.keys(ed).forEach(function(k){ var e=ed[k]; if(e&&e.novo){ var ix=(meta.pastas||[]).indexOf(e.p); var np=['',e.n,e.lat,e.lng,ix>=0?ix:0,e.d||'',e.r||'',e.ic||'',e.cor||'']; np._nk=k; pts.push(np); } });
+  pts.forEach(function(p){ p._k=chave(p); var e=ed[p._k]; if(e){ if(e.lat!=null&&e.lng!=null){ p[2]=e.lat; p[3]=e.lng; } if(e.n) p[1]=e.n; if(e.d!=null) p[5]=e.d; if(e.r!=null) p[6]=e.r; if(e.ic!=null) p[7]=e.ic; if(e.cor!=null) p[8]=e.cor; if(e.p){ var ix=(meta.pastas||[]).indexOf(e.p); if(ix>=0) p[4]=ix; } } });
+  pts=pts.filter(function(p){ var e=ed[p._k||chave(p)], e2=p._nk&&ed[p._nk]; return !((e&&e.del)||(e2&&e2.del)); });
   return { pastas:meta.pastas||[], pts:pts, lns:lns, meta:meta, ed:ed };
 }
 
@@ -401,7 +463,7 @@ function montar(){
    '<input type="file" id="kz-file" accept=".kmz,.kml,application/vnd.google-earth.kmz,application/vnd.google-earth.kml+xml,application/zip" hidden>'+
    '<div class="kz-gear"><button class="kz-btn" id="kz-gear" title="Mais opções">⚙️</button>'+
    '<div class="kz-gmenu" id="kz-gmenu" style="display:none">'+
-   '<button id="kz-xk">⬇️ Exportar KMZ</button><button id="kz-xl">⬇️ Exportar KML</button>'+
+   '<button id="kz-xm">⬇️ KMZ para Map Marker</button><button id="kz-xk">⬇️ KMZ (pastas aninhadas)</button><button id="kz-xl">⬇️ KML (pastas aninhadas)</button>'+
    '<button id="kz-reorg">🔀 Reorganizar cabos por tipo</button>'+
    '<button id="kz-del">🗑️ Apagar KMZ do projeto</button><button id="kz-delp">🗑️ Apagar projeto</button>'+
    '<button id="kz-lix">♻️ Lixeira (recuperar)</button></div></div>'+
@@ -409,18 +471,36 @@ function montar(){
    '<div class="kz-body"><aside class="kz-side" id="kz-side"><button class="kz-btn" id="kz-sx" style="display:none;width:100%;margin-bottom:8px">✕ Fechar menu</button><button class="kz-btn" id="kz-addp" style="width:100%;margin-bottom:8px">📁 Adicionar pasta</button><div style="display:flex;gap:6px;margin-bottom:8px"><button class="kz-btn" id="kz-all" style="flex:1">☑️ Marcar todos</button><button class="kz-btn" id="kz-none" style="flex:1">☐ Desmarcar todos</button></div><input type="search" id="kz-busca" placeholder="Buscar nº ou nome da caixa"><div id="kz-res"></div><div id="kz-pastas"></div></aside><div id="kz-bd"></div>'+
    '<div class="kz-mapwrap"><button class="kz-btn" id="kz-tog">☰ Pastas</button>'+
    '<div class="kz-bar"><button id="kz-b-menu" title="Menu">☰</button><button id="kz-b-busca" title="Buscar">🔍</button><button id="kz-b-sair" title="Voltar ao painel">⬅</button></div>'+
-   '<button id="kz-add" title="Adicionar caixa">➕📍</button><div id="kz-cross"><svg width="54" height="54" viewBox="0 0 54 54"><circle cx="27" cy="27" r="14" fill="rgba(255,255,255,.35)" stroke="#000" stroke-width="4"/><path d="M27 2v14M27 38v14M2 27h14M38 27h14" stroke="#000" stroke-width="4"/><path d="M27 2v14M27 38v14M2 27h14M38 27h14" stroke="#fff" stroke-width="1.5"/></svg></div><div id="kz-ebar"><div id="kz-elen"></div><div class="r"><button id="kz-ef">＋ Fim</button><button id="kz-ei">＋ Início</button><button id="kz-eu">⌫ Último</button><button id="kz-ep1">⌫ Primeiro</button></div><div class="r"><button id="kz-esv">💾 Salvar</button><button id="kz-ecn">Cancelar</button></div></div><div id="kz-pbar"><div style="display:flex;gap:10px"><button id="kz-pn">Cancelar</button><button id="kz-pok">OK</button><button id="kz-pg" title="Ir para minha localização">🛰️</button></div><div id="kz-pco"></div></div><div id="kz-map"></div><div id="kz-toast"></div><div id="kz-card"></div></div></div>';
+   '<button id="kz-add" title="Adicionar caixa ou cabo">➕📍</button><div id="kz-cross"><svg width="54" height="54" viewBox="0 0 54 54"><circle cx="27" cy="27" r="14" fill="rgba(255,255,255,.35)" stroke="#000" stroke-width="4"/><path d="M27 2v14M27 38v14M2 27h14M38 27h14" stroke="#000" stroke-width="4"/><path d="M27 2v14M27 38v14M2 27h14M38 27h14" stroke="#fff" stroke-width="1.5"/></svg></div><div id="kz-ebar"><div id="kz-elen"></div><div class="r"><button id="kz-ef">＋ Fim</button><button id="kz-ei">＋ Início</button><button id="kz-eu">⌫ Último</button><button id="kz-ep1">⌫ Primeiro</button></div><div class="r"><button id="kz-esv">💾 Salvar</button><button id="kz-ecn">Cancelar</button></div></div><div id="kz-pbar"><div style="display:flex;gap:10px"><button id="kz-pn">Cancelar</button><button id="kz-pok">OK</button><button id="kz-pg" title="Ir para minha localização">🛰️</button></div><div id="kz-pco"></div></div><div id="kz-map"></div><div id="kz-toast"></div><div id="kz-card"></div></div></div>';
   S.montado=true;
-  S.map=L.map('kz-map',{renderer:L.canvas({tolerance:12}),zoomControl:true}).setView([-3.78,-38.49],12);
+  S.map=L.map('kz-map',{renderer:L.canvas({tolerance:12}),zoomControl:true,rotate:true,touchRotate:true,bearing:0,rotateControl:{closeOnZeroBearing:true,visualizePitch:false}}).setView([-3.78,-38.49],12);
   var sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:20,maxNativeZoom:19,attribution:'Esri'});
   var rua=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:20,maxNativeZoom:19,attribution:'© OpenStreetMap'});
   sat.addTo(S.map);
   L.control.layers({'Satélite':sat,'Ruas':rua},null,{position:'topright'}).addTo(S.map);
-  var Loc=L.Control.extend({ onAdd:function(){ var b=L.DomUtil.create('button','kz-btn'); b.textContent='📍'; b.title='Minha localização'; b.style.cssText='width:38px;height:38px;font-size:18px;padding:0'; L.DomEvent.on(b,'click',function(e){ L.DomEvent.stop(e); S.map.locate({setView:true,maxZoom:18,enableHighAccuracy:true}); }); return b; } });
+  // GPS ao vivo (como o Map Marker): o ponto azul acompanha o técnico, com círculo de precisão. Toque de novo no 📍 para parar.
+  var locBtn=null;
+  function gpsLigar(auto){ S.gps=true; S.seguir=!auto; if(locBtn){ locBtn.style.background='#2563eb'; locBtn.style.color='#fff'; } if(!auto) msg('Buscando GPS…'); S.map.locate({watch:true,setView:false,enableHighAccuracy:true,maximumAge:0,timeout:30000}); }
+  S.gpsLigar=gpsLigar;
+  function gpsParar(){ S.gps=false; S.seguir=false; S.map.stopLocate(); if(S.pos){ S.map.removeLayer(S.pos); S.pos=null; } if(S.posC){ S.map.removeLayer(S.posC); S.posC=null; } if(locBtn){ locBtn.style.background=''; locBtn.style.color=''; } msg('GPS desligado.'); }
+  var Loc=L.Control.extend({ onAdd:function(){ var b=locBtn=L.DomUtil.create('button','kz-btn'); b.textContent='📍'; b.title='Minha localização (ao vivo)'; b.style.cssText='width:38px;height:38px;font-size:18px;padding:0'; L.DomEvent.on(b,'click',function(e){ L.DomEvent.stop(e);
+      if(!S.gps) gpsLigar(false);
+      else if(!S.seguir){ S.seguir=true; if(S.pos) S.map.setView(S.pos.getLatLng(),Math.max(S.map.getZoom(),19)); msg('Seguindo sua posição.'); }
+      else { S.seguir=false; msg('Parou de seguir. Toque no 📍 para centralizar de novo.'); } }); return b; } });
   new Loc({position:'topleft'}).addTo(S.map);
-  S.map.on('locationfound',function(e){ if(S.pos) S.map.removeLayer(S.pos); S.pos=L.circleMarker(e.latlng,{radius:8,color:'#fff',weight:2,fillColor:'#2563eb',fillOpacity:1}).addTo(S.map); });
+  S.map.on('locationfound',function(e){
+    var prim=!S.pos && S.seguir;
+    if(S.pos){ S.pos.setLatLng(e.latlng); S.posC.setLatLng(e.latlng).setRadius(e.accuracy); }
+    else { S.posC=L.circle(e.latlng,{radius:e.accuracy,color:'#2563eb',weight:1,fillColor:'#2563eb',fillOpacity:.12,interactive:false}).addTo(S.map);
+           S.pos=L.circleMarker(e.latlng,{radius:8,color:'#fff',weight:2,fillColor:'#2563eb',fillOpacity:1,interactive:false}).addTo(S.map); }
+    if(prim||S.seguir){ S.map.setView(e.latlng, prim?Math.max(S.map.getZoom(),19):S.map.getZoom(), {animate:true}); }
+    if(S.seguir||prim) msg('GPS ±'+Math.round(e.accuracy)+' m'+(e.accuracy>30?' (fraco — vá para céu aberto)':''), e.accuracy>30);
+  });
+  S.map.on('dragstart',function(){ if(S.gps && S.seguir){ S.seguir=false; msg('Toque no 📍 para voltar a seguir.'); } });
   S.map.on('locationerror',function(){ msg('Não consegui a localização. Ative o GPS.',true); });
-  S.map.on('moveend zoomend', rotular);
+  S.map.on('moveend zoomend', function(){ clearTimeout(S.tRot); S.tRot=setTimeout(rotular,200); });
+  S.map.on('zoomend', escalarIcones);
+  S.map.on('moveend', function(){ if(S.tIc) atualizarVisiveis(); });
   S.map.on('click', function(){ fecharCard(); $('kz-side').classList.remove('aberto'); });
   $('kz-imp').onclick=function(){ if(!S.prov){ msg('Escolha o projeto primeiro.',true); return; } $('kz-file').value=''; $('kz-file').click(); };
   $('kz-file').onchange=function(){ if(this.files[0]) importar(this.files[0]); };
@@ -437,8 +517,8 @@ function montar(){
   $('kz-b-menu').onclick=function(){ $('kz-side').classList.toggle('aberto'); };
   $('kz-b-busca').onclick=function(){ $('kz-side').classList.add('aberto'); setTimeout(function(){ $('kz-busca').focus(); },50); };
   $('kz-b-sair').onclick=sairTela;
-  $('kz-add').onclick=novaCaixa;
-  $('kz-xk').onclick=function(){ exportar('kmz'); }; $('kz-xl').onclick=function(){ exportar('kml'); };
+  $('kz-add').onclick=menuAdd;
+  $('kz-xm').onclick=function(){ exportar('mm'); }; $('kz-xk').onclick=function(){ exportar('kmz'); }; $('kz-xl').onclick=function(){ exportar('kml'); };
   $('kz-addp').onclick=function(){ addPasta(''); };
   $('kz-all').onclick=function(){ marcarTodos(true); };
   $('kz-none').onclick=function(){ marcarTodos(false); };
@@ -542,11 +622,12 @@ function desenhar(){
   d.pts.forEach(function(p){
     var g=tot[p[4]]; if(!g) return; g.pts++;
     var ic=p[7]||g.icone||'circulo', cr=p[8]||g.cor;
-    var m=(ic!=='circulo') ? L.marker([p[2],p[3]],{icon:mkIcon(ic,cr),bubblingMouseEvents:false}) : L.circleMarker([p[2],p[3]],{radius:8,color:'#000',weight:1,fillColor:cr,fillOpacity:.95,bubblingMouseEvents:false});
+    var m=(ic!=='circulo') ? L.marker([p[2],p[3]],{icon:mkIcon(ic,cr),bubblingMouseEvents:false}) : L.circleMarker([p[2],p[3]],{radius:Math.max(3,Math.round(tamIc()/3)),color:'#000',weight:1,fillColor:cr,fillOpacity:.95,bubblingMouseEvents:false});
     m.on('click',function(){ abrirCard(p); var sd=$('kz-side'); if(sd) sd.classList.remove('aberto'); });
-    m.addTo(g.camada); m._p=p; m._g=g; S.marcadores.push(m); limites.push([p[2],p[3]]);
+    m.addTo(g.camada); m._p=p; m._g=g; m._t=tamIc(); S.marcadores.push(m); limites.push([p[2],p[3]]);
   });
   tot.forEach(function(g){ if(g.on) g.camada.addTo(S.map); });
+  lnsAtras();
   if(!S.semZoom){ if(limites.length) S.map.fitBounds(limites,{padding:[30,30],maxZoom:17}); else if(d.lns.length) S.map.fitBounds(d.lns[0][2]); }
   montarArvore();
   var dt=d.meta&&d.meta.atualizado ? new Date(d.meta.atualizado).toLocaleDateString('pt-BR') : '';
@@ -566,12 +647,13 @@ function montarArvore(){
   });
   function gs(n){ var r=n.grupos.slice(); n.filhos.forEach(function(f){ r=r.concat(gs(f)); }); return r; }
   function html(n){
-    var todos=gs(n), tot=0, vis=0, on=0;
-    var mtot=0; todos.forEach(function(g){ tot+=g.pts; mtot+=(g.metros||0); if(g.on){ vis+=g.pts; on++; } });
+    var todos=gs(n), tot=0, vis=0, on=0, ltot=0, lvis=0;
+    var mtot=0; todos.forEach(function(g){ tot+=g.pts; ltot+=g.lns; mtot+=(g.metros||0); if(g.on){ vis+=g.pts; lvis+=g.lns; on++; } });
+    var partes=[]; if(tot||!ltot) partes.push(vis+'/'+tot+' marcadores'); if(ltot) partes.push(lvis+'/'+ltot+(ltot===1?' cabo':' cabos')); if(mtot) partes.push(fmtM(mtot));
     var cor=(n.grupos[0]||todos[0]||{}).cor||'#888';
     var h='<div class="kz-n"><span class="sw" style="background:'+cor+'"></span>'+
       (n.filhos.length?'<button class="ch" data-t="'+n.id+'">'+(S.abertos[n.path]?'⌄':'›')+'</button>':'')+
-      '<div class="tx" data-t="'+n.id+'"><b>'+esc(n.nome)+'</b><small>'+vis+'/'+tot+' marcadores'+(mtot?' · '+fmtM(mtot):'')+'</small></div>'+
+      '<div class="tx" data-t="'+n.id+'"><b>'+esc(n.nome)+'</b><small>'+partes.join(' · ')+'</small></div>'+
       '<input type="color" data-k="'+n.id+'" value="'+cor+'" title="Cor dos ícones">'+
       '<button class="ch" data-m="'+n.id+'" title="Opções da pasta">⋮</button>'+
       '<input type="checkbox" data-c="'+n.id+'"'+(on===todos.length&&todos.length?' checked':'')+'></div>';
@@ -594,7 +676,7 @@ function montarArvore(){
   $('kz-pastas').onchange=function(e){
     if(e.target.dataset.k!=null){ corPasta(gs(lista[+e.target.dataset.k]), e.target.value); pintar(); return; }
     var id=e.target.dataset.c; if(id==null) return; var on=e.target.checked;
-    gs(lista[+id]).forEach(function(g){ g.on=on; if(on){ delete S.off[g.nome]; g.camada.addTo(S.map); } else { S.off[g.nome]=1; S.map.removeLayer(g.camada); } });
+    gs(lista[+id]).forEach(function(g){ g.on=on; if(on){ delete S.off[g.nome]; g.camada.addTo(S.map); } else { S.off[g.nome]=1; S.map.removeLayer(g.camada); } }); lnsAtras();
     pintar(); rotular();
   };
   pintar();
@@ -701,7 +783,7 @@ function novoProjeto(){
 }
 function xml(t){ return String(t==null?'':t).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
 function kmlCor(h){ h=(h||'#888888').replace('#',''); return 'ff'+h.slice(4,6)+h.slice(2,4)+h.slice(0,2); }
-function gerarKml(){
+function gerarKml(plano){
   var d=S.dados, raiz={f:{},g:[]};
   S.grupos.forEach(function(g){ var no=raiz; g.nome.split('/').forEach(function(nm){ no.f[nm]=no.f[nm]||{f:{},g:[]}; no=no.f[nm]; }); no.g.push(g); });
   var sty='';
@@ -715,6 +797,16 @@ function gerarKml(){
     Object.keys(no.f).forEach(function(k){ o+='<Folder><name>'+xml(k)+'</name>'+conteudo(no.f[k])+'</Folder>'; });
     return o;
   }
+  if(plano){
+    // Formato do Map Marker: pastas SEM aninhamento; o caminho inteiro vai no nome ("CIDADE/bairro/CAIXAS").
+    // O Map Marker monta a árvore de listas a partir das barras do nome (ele próprio exporta assim).
+    var caminhos={}; S.grupos.forEach(function(g){ var partes=g.nome.split('/'); for(var k=1;k<=partes.length;k++) caminhos[partes.slice(0,k).join('/')]=caminhos[partes.slice(0,k).join('/')]||[]; caminhos[g.nome].push(g); });
+    var o2='';
+    Object.keys(caminhos).sort().forEach(function(c){
+      o2+='<Folder><name>'+xml(c)+'</name>'+conteudo({f:{},g:caminhos[c]})+'</Folder>';
+    });
+    return '<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>'+xml(S.prov)+'</name>'+sty+o2+'</Document></kml>';
+  }
   return '<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>'+xml(S.prov)+'</name>'+sty+conteudo(raiz)+'</Document></kml>';
 }
 function baixar(blob, nome){
@@ -723,37 +815,37 @@ function baixar(blob, nome){
 }
 function exportar(fmt){
   if(!S.prov || !S.dados || !(S.dados.pts.length||S.dados.lns.length||S.dados.pastas.length)){ msg('Nada para exportar neste projeto.',true); return; }
-  var nome=S.prov.replace(/[\\\/:*?"<>|]+/g,' ').trim()||'projeto', kml=gerarKml();
+  var nome=S.prov.replace(/[\\\/:*?"<>|]+/g,' ').trim()||'projeto', kml=gerarKml(fmt==='mm');
   if(fmt==='kml'){ baixar(new Blob([kml],{type:'application/vnd.google-earth.kml+xml'}), nome+'.kml'); msg('KML exportado.'); return; }
   var z=new JSZip(); z.file('doc.kml',kml);
-  z.generateAsync({type:'blob',compression:'DEFLATE'}).then(function(b){ baixar(b, nome+'.kmz'); msg('KMZ exportado.'); });
+  z.generateAsync({type:'blob',compression:'DEFLATE'}).then(function(b){ baixar(b, nome+(fmt==='mm'?' (Map Marker)':'')+'.kmz'); msg('KMZ exportado.'); });
 }
 function rotular(){
   S.rotulados.forEach(function(m){ m.unbindTooltip(); }); S.rotulados=[];
   if(!S.map || S.map.getZoom()<16) return;
   var b=S.map.getBounds(), n=0;
-  for(var i=0;i<S.marcadores.length && n<250;i++){
+  for(var i=0;i<S.marcadores.length && n<120;i++){
     var m=S.marcadores[i]; if(!m._g.on || !b.contains(m.getLatLng())) continue;
     m.bindTooltip(esc(m._p[0]||m._p[1]||''),{permanent:true,direction:'right',offset:[6,0],className:'kz-lbl'}); S.rotulados.push(m); n++;
   }
 }
 function abrirCard(p){
   S.atual=p; var c=$('kz-card');
-  c.innerHTML='<h4>'+esc(p[1]||p[0]||'Sem nome')+'</h4><div class="p">'+esc(S.dados.pastas[p[4]]||'')+' · '+p[2]+', '+p[3]+'</div>'+
+  c.innerHTML='<h4>'+esc(p[1]||p[0]||'Sem nome')+'</h4><div class="p">'+esc(S.dados.pastas[p[4]]||'')+' · '+p[2]+', '+p[3]+'</div><div class="p" id="kz-sync"></div>'+
     (p[5]?'<pre>'+esc(p[5])+'</pre>':'')+
     (p[6]?'<pre><b>Referência:</b> '+esc(p[6])+'</pre>':'')+
     '<div class="acoes"><button class="kz-btn pri" id="kz-nav">🧭 Navegar</button><button class="kz-btn" id="kz-ed">✏️ Editar</button><button class="kz-btn" id="kz-cp">📋 Copiar coord.</button><button class="kz-btn" id="kz-dl">🗑️ Excluir</button>'+
     (S.cfg.foto ? '<button class="kz-btn" id="kz-ft">📷 Adicionar fotos</button><input type="file" id="kz-fi" accept="image/*" multiple hidden>' : '')+
     (!S.cfg.foto && S.cfg.onFotografar && (p[0]||/\d{5}/.test(p[1])) ? '<button class="kz-btn" id="kz-foto">📷 Fotografar esta caixa</button>':'')+
     '<button class="kz-btn" id="kz-fch">Fechar</button></div>';
-  c.style.display='block'; $('kz-add').style.display='none';
+  c.style.display='block'; $('kz-add').style.display='none'; selo();
   $('kz-nav').onclick=function(){ window.open('https://www.google.com/maps/dir/?api=1&destination='+p[2]+','+p[3],'_blank'); };
   $('kz-cp').onclick=function(){ var t=p[2]+', '+p[3]; if(navigator.clipboard) navigator.clipboard.writeText(t); msg('Coordenadas copiadas: '+t); };
   $('kz-ed').onclick=function(){ editarCard(p); };
   if($('kz-ft')){ $('kz-ft').onclick=function(){ $('kz-fi').value=''; $('kz-fi').click(); }; $('kz-fi').onchange=function(){ enviarFotos(this.files,p); }; }
   $('kz-dl').onclick=function(){
     if(!confirm('Excluir a caixa "'+(p[1]||p[0])+'"? Não dá para desfazer.')) return;
-    var k=chave(p), v={del:1};
+    var k=kEd(p), v={del:1};
     window._kmzApi.salvarEdit(S.prov,k,v).then(function(){
       S.dados.ed=S.dados.ed||{}; S.dados.ed[k]=v;
       S.dados.pts=S.dados.pts.filter(function(x){ return x!==p; });
@@ -763,21 +855,44 @@ function abrirCard(p){
   if($('kz-foto')) $('kz-foto').onclick=function(){ S.cfg.onFotografar(p[0]||(/\d{5,9}/.exec(p[1])||[''])[0]); };
   $('kz-fch').onclick=fecharCard;
 }
+function moverCaixa(p){
+  fecharCard(); $('kz-side').classList.remove('aberto');
+  S.map.setView([p[2],p[3]],Math.max(S.map.getZoom(),19));
+  $('kz-cross').style.display='block'; $('kz-add').style.display='none'; $('kz-pbar').style.display='flex';
+  function coord(){ var m=S.map.getCenter(); $('kz-pco').innerHTML='Mover para:<br>'+m.lat.toFixed(5)+', '+m.lng.toFixed(5); }
+  S.movAdd=coord; S.map.on('move',coord); coord(); msg('Arraste o mapa até o lugar certo e toque em OK.');
+  $('kz-pn').onclick=function(){ fimMira(); abrirCard(p); };
+  $('kz-pg').onclick=function(){
+    if(S.pos){ S.map.setView(S.pos.getLatLng(),19); return; }
+    if(!navigator.geolocation){ msg('Sem GPS neste aparelho.',true); return; }
+    navigator.geolocation.getCurrentPosition(function(g){ S.map.setView([g.coords.latitude,g.coords.longitude],19); },function(){ msg('Não consegui a localização. Ative o GPS.',true); },{enableHighAccuracy:true,timeout:15000});
+  };
+  $('kz-pok').onclick=function(){
+    var m=S.map.getCenter(); fimMira();
+    var v={ lat:+m.lat.toFixed(6), lng:+m.lng.toFixed(6) }, k=kEd(p);
+    if(p._nk) v=Object.assign({ novo:1, n:p[1], d:p[5], r:p[6], p:S.dados.pastas[p[4]], ic:p[7], cor:p[8] }, v);
+    msg('Movendo caixa…');
+    edGravar(k,v).then(function(){
+      p[2]=v.lat; p[3]=v.lng; redesenhar(); abrirCard(p); msg('Caixa movida.');
+    }).catch(function(e){ msg('Erro ao mover: '+(e.message||e),true); abrirCard(p); });
+  };
+}
 function editarCard(p){
   var c=$('kz-card');
   c.innerHTML='<div class="kz-ef"><label>Título</label><input id="kz-et" value="'+esc(p[1])+'">'+
     '<label>Descrição</label><textarea id="kz-edsc" rows="6">'+esc(p[5]||MODELO_DESC)+'</textarea>'+
     '<label>Pasta</label><select id="kz-ep">'+S.dados.pastas.map(function(n,i){return '<option value="'+i+'"'+(i===p[4]?' selected':'')+'>'+esc(n)+'</option>';}).join('')+'</select>'+
     icoHtml('ed',p[7]||'',p[8]||'',grupoDe(p[4]))+(S.cfg.foto?'<label>Fotos (até 3) — são enviadas ao salvar</label><input type="file" id="kz-fo" accept="image/*" multiple>':'')+'<label>Referência (ponto de referência / endereço)</label><textarea id="kz-er" rows="2">'+esc(p[6]||'')+'</textarea></div>'+
-    '<div class="acoes"><button class="kz-btn pri" id="kz-sv">💾 Salvar</button><button class="kz-btn" id="kz-cn">Cancelar</button></div>';
+    '<div class="acoes"><button class="kz-btn pri" id="kz-sv">💾 Salvar</button><button class="kz-btn" id="kz-mv">📍 Mover caixa</button><button class="kz-btn" id="kz-cn">Cancelar</button></div>';
   icoLigar('ed','kz-ep');
+  $('kz-mv').onclick=function(){ moverCaixa(p); };
   $('kz-cn').onclick=function(){ abrirCard(p); };
   $('kz-sv').onclick=function(){
     var v={ n:$('kz-et').value.trim(), d:descLimpa($('kz-edsc').value), r:$('kz-er').value.trim(), p:S.dados.pastas[+$('kz-ep').value] }; var ico=icoLer('ed'); v.ic=ico.ic; v.cor=ico.cor; var fotos=$('kz-fo')?$('kz-fo').files:[];
     if(!v.n){ msg('Informe o título.',true); return; }
     $('kz-sv').disabled=true; $('kz-sv').textContent='Salvando…';
-    S.dados.ed=S.dados.ed||{}; S.dados.ed[chave(p)]=v;
-    window._kmzApi.salvarEdit(S.prov, chave(p), v).then(function(){
+    var kk=kEd(p);
+    edGravar(kk, v).then(function(){
       p[1]=v.n; p[5]=v.d; p[6]=v.r; p[7]=v.ic; p[8]=v.cor; var mudou=true; p[4]=+$('kz-ep').value;
       var m=S.marcadores.filter(function(x){return x._p===p;})[0]; if(m && m.getTooltip()){ m.unbindTooltip(); }
       if(mudou) redesenhar(); else rotular(); abrirCard(p); msg('Caixa atualizada.'); enviarFotos(fotos,p);
@@ -811,6 +926,30 @@ function fimMira(){
   $('kz-cross').style.display='none'; $('kz-pbar').style.display='none'; $('kz-add').style.display='';
   if(S.movAdd){ S.map.off('move',S.movAdd); S.movAdd=null; }
 }
+function menuAdd(){
+  if(!S.prov || !S.dados){ msg('Escolha o projeto primeiro.',true); return; }
+  fecharCard(); $('kz-side').classList.remove('aberto');
+  var c=$('kz-card'); c.className=''; $('kz-add').style.display='none';
+  c.innerHTML='<h4>Adicionar</h4><div class="acoes"><button class="kz-btn pri" id="kz-m1">📍 Caixa / CEO</button><button class="kz-btn pri" id="kz-m2">〰️ Cabo (marcar o trajeto no mapa)</button><button class="kz-btn" id="kz-m3">Cancelar</button></div>';
+  c.style.display='block';
+  $('kz-m1').onclick=function(){ novaCaixa(); };
+  $('kz-m2').onclick=function(){ formCabo(); };
+  $('kz-m3').onclick=function(){ fecharCard(); };
+}
+function formCabo(){
+  var c=$('kz-card'), pastas=S.dados.pastas.length?S.dados.pastas:['Pasta padrão'];
+  c.className='kz-cardfull'; $('kz-add').style.display='none';
+  c.innerHTML='<div class="kz-ef"><h4 style="margin:0 0 4px">Novo cabo</h4><label>Nome do cabo</label><input id="kz-cn" placeholder="Ex.: Cabo 12FO Rua A"><label>Pasta</label><select id="kz-cp2">'+pastas.map(function(n,i){ return '<option value="'+i+'">'+esc(n)+'</option>'; }).join('')+'</select></div>'+
+    '<div class="acoes" style="margin-top:12px"><button class="kz-btn pri" id="kz-cok">〰️ Marcar trajeto no mapa</button><button class="kz-btn" id="kz-cx">Cancelar</button></div>';
+  c.style.display='block';
+  $('kz-cx').onclick=function(){ fecharCard(); };
+  $('kz-cok').onclick=function(){
+    var pasta=pastas[+$('kz-cp2').value], pre=Promise.resolve();
+    if(!S.dados.pastas.length){ S.dados.pastas.push(pasta); pre=gravarMeta(); }
+    var l=[S.dados.pastas.indexOf(pasta), $('kz-cn').value.trim()||'Cabo', []]; l._novo=1;
+    pre.then(function(){ editarTraco(l); });
+  };
+}
 function novaCaixa(){
   if(!S.prov || !S.dados){ msg('Escolha o projeto primeiro.',true); return; }
   fecharCard(); $('kz-side').classList.remove('aberto');
@@ -843,14 +982,14 @@ function formCaixa(lat,lng){
     var v={ novo:1, n:n, d:descLimpa($('kz-nd').value), r:$('kz-nr').value.trim(), p:pasta, lat:lat, lng:lng }; var ico=icoLer('nv'); v.ic=ico.ic; v.cor=ico.cor; var fotos=$('kz-nfo')?$('kz-nfo').files:[];
     var key='novo'+Date.now(); $('kz-nc').disabled=true; $('kz-nc').textContent='Salvando…';
     pre.then(function(){ return window._kmzApi.salvarEdit(S.prov,key,v); }).then(function(){
-      var pt=['',v.n,v.lat,v.lng,idx,v.d,v.r,v.ic,v.cor]; S.dados.pts.push(pt); S.dados.ed=S.dados.ed||{}; S.dados.ed[key]=v;
+      var pt=['',v.n,v.lat,v.lng,idx,v.d,v.r,v.ic,v.cor]; pt._nk=key; S.dados.pts.push(pt); S.dados.ed=S.dados.ed||{}; S.dados.ed[key]=v;
       fecharCard(); redesenhar(); abrirCard(pt); msg('Caixa adicionada.'); enviarFotos(fotos,pt);
     }).catch(function(e){ msg('Erro ao salvar: '+(e.message||e),true); $('kz-nc').disabled=false; $('kz-nc').textContent='💾 Salvar'; });
   };
 }
 window.KmzAba = {
   init:function(cfg){ S.cfg=cfg; },
-  abrir:function(){ montar(); if(!S.map) return; modo(); popularProjetos(); setTimeout(function(){ S.map.invalidateSize(); },60); },
+  abrir:function(){ montar(); if(!S.map) return; modo(); popularProjetos(); if(S.gpsLigar && !S.gps) S.gpsLigar(true); setTimeout(function(){ S.map.invalidateSize(); },60); },
   _parse:lerKml, _limpar:limpar, _partir:partir, _montarDados:montarDados, _estado:function(){return S;}
 };
 })();
