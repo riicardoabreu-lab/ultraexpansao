@@ -39,3 +39,18 @@ create policy "Leitura pública" on mapa_rede
 -- precisaria dar refresh manual pra ver itens novos.
 alter publication supabase_realtime add table mapa_rede;
 
+
+-- Cópia diária de aquisições, auditorias e visitas (Firestore) pro assistente
+-- Jarvis consultar (ver api/jarvis-copia.js). Privada DE PROPÓSITO: RLS ligada
+-- e nenhuma policy, só o backend (service_role) grava e só o dono do projeto lê.
+-- Não criar policy de leitura pública aqui: tem valores de negociação.
+create table if not exists jarvis_dados (
+  colecao text not null,
+  id text not null,
+  dados jsonb not null,
+  copiado_em timestamptz not null,
+  primary key (colecao, id)
+);
+alter table jarvis_dados enable row level security;
+revoke all on jarvis_dados from anon, authenticated, public;
+grant select, insert, update, delete on jarvis_dados to service_role;

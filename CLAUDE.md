@@ -109,6 +109,13 @@ e adjacências) + sigla/número pra terminal, **antes** de gravar no Supabase
 (não só na hora de mostrar) — sincronizar item de outro cliente desperdiça
 banco à toa.
 
+### `api/jarvis-copia.js` — cópia pro assistente Jarvis
+
+Cron diário (12h de Brasília) que copia aquisições, auditorias e visitas do
+Firestore pra tabela **privada** `jarvis_dados` no Supabase (só leitura no
+Firestore, sem fotos). O Jarvis consulta essa tabela. Não criar policy pública
+nela: tem valores de negociação.
+
 ### `cfo/dashboard.html` — dashboard de rede
 
 Estrutura de dados principal é um objeto JS gigante `let D = {...}` embutido
