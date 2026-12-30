@@ -137,6 +137,17 @@ module.exports = async (req, res) => {
     }
     if (req.method !== 'GET' && req.method !== 'POST') { res.status(405).json({ error: 'method not allowed' }); return; }
 
+    // Ações administrativas e diagnósticos exigem o CRON_SECRET (cabeçalho
+    // "Authorization: Bearer ..."): antes qualquer pessoa com o endereço
+    // adicionava/removia equipe ou lia provedor. As telas não usam nenhuma
+    // delas - só mandam "data", que continua aberto, assim como "recentes".
+    const ADMIN = ['addTeam', 'removeTeam', 'removerFantasma', 'verProvedor', 'kmzDiag', 'backfillAll'];
+    const segredo = process.env.CRON_SECRET;
+    if (ADMIN.some(k => params[k]) && (!segredo || req.headers['authorization'] !== `Bearer ${segredo}`)) {
+      res.status(401).json({ error: 'não autorizado' });
+      return;
+    }
+
     // Ação administrativa avulsa (não é sync com a planilha) - adiciona
     // uma equipe nova em producao_equipe_config/times, equivalente ao botão
     // "+ Nova equipe" do painel Equipes. Colocada aqui (em vez de um arquivo
