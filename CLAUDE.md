@@ -111,8 +111,9 @@ banco à toa.
 
 ### `api/jarvis-copia.js` — cópia pro assistente Jarvis
 
-Cron diário (12h de Brasília) que copia aquisições, auditorias e visitas do
-Firestore pra tabela **privada** `jarvis_dados` no Supabase (só leitura no
+Roda de hora em hora, das 7h às 20h (um cron diário por hora no `vercel.json`,
+porque no plano gratuito cada cron só roda 1x por dia). Copia aquisições, auditorias, visitas e o movimento de
+campo do KMZ (`edits_log`) do Firestore pra tabela **privada** `jarvis_dados` no Supabase (só leitura no
 Firestore, sem fotos). O Jarvis consulta essa tabela. Não criar policy pública
 nela: tem valores de negociação.
 

@@ -9,8 +9,60 @@
       "schedule": "0 23 * * *"
     },
     {
-      "path": "/api/jarvis-copia",
-      "schedule": "0 15 * * *"
+      "path": "/api/jarvis-copia?dias=3",
+      "schedule": "0 10 * * *"
+    },
+    {
+      "path": "/api/jarvis-copia?h=11",
+      "schedule": "0 11 * * *"
+    },
+    {
+      "path": "/api/jarvis-copia?h=12",
+      "schedule": "0 12 * * *"
+    },
+    {
+      "path": "/api/jarvis-copia?h=13",
+      "schedule": "0 13 * * *"
+    },
+    {
+      "path": "/api/jarvis-copia?h=14",
+      "schedule": "0 14 * * *"
+    },
+    {
+      "path": "/api/jarvis-copia?h=15",
+      "schedule": "20 15 * * *"
+    },
+    {
+      "path": "/api/jarvis-copia?h=16",
+      "schedule": "0 16 * * *"
+    },
+    {
+      "path": "/api/jarvis-copia?h=17",
+      "schedule": "0 17 * * *"
+    },
+    {
+      "path": "/api/jarvis-copia?h=18",
+      "schedule": "0 18 * * *"
+    },
+    {
+      "path": "/api/jarvis-copia?h=19",
+      "schedule": "0 19 * * *"
+    },
+    {
+      "path": "/api/jarvis-copia?h=20",
+      "schedule": "0 20 * * *"
+    },
+    {
+      "path": "/api/jarvis-copia?h=21",
+      "schedule": "0 21 * * *"
+    },
+    {
+      "path": "/api/jarvis-copia?h=22",
+      "schedule": "0 22 * * *"
+    },
+    {
+      "path": "/api/jarvis-copia?h=23",
+      "schedule": "0 23 * * *"
     }
   ],
   "headers": [
