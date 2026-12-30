@@ -211,7 +211,7 @@
     if (window._aplicarProvedores) window._aplicarProvedores(provedores);
   }, err => console.error('listener producao_equipe_provedores falhou:', err));
 </script>
-<title>Produção da Equipe · Infolink</title>
+<title>Produção da Equipe</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="leaflet-rotate.js"></script>
@@ -618,7 +618,7 @@ document.querySelectorAll('.ni, .bni').forEach(b=>b.addEventListener('click', ()
 (function(){
   const coleta = new URLSearchParams(location.search).get('aba')==='kmz';
   if(coleta){
-    document.title = 'Mapa Coleta · Infolink';
+    document.title = 'Mapa Coleta';
     const t = document.querySelector('.sb-title'); if(t) t.textContent = '🗺️ MAPA COLETA';
     document.querySelectorAll('.nav, .bnav').forEach(el=>{ el.style.display='none'; });
     // MAPA COLETA: sem barra lateral, mapa ocupa a largura toda
